@@ -70,29 +70,37 @@ test("preserves native copy and cut and pastes a text card without clipboard MIM
 	dom.window.close();
 });
 
-test("ignores multi-card and non-text selections", () => {
+test("joins multiple copied Canvas text cards with blank lines in reading order and ignores non-text cards", () => {
 	const dom = new JSDOM("<div class='canvas'><div class='canvas-node'></div></div><div class='editor'><div class='cm-content'></div></div>");
 	const document = dom.window.document;
 	const canvasContainer = document.querySelector(".canvas");
 	const canvasNode = document.querySelector(".canvas-node");
 	const editorContainer = document.querySelector(".editor");
+	const editorContent = document.querySelector(".cm-content");
+	const replacements = [];
 	const markdownView = {
 		containerEl: editorContainer,
-		editor: { replaceSelection: () => assert.fail("unsupported selection was pasted") },
+		editor: { replaceSelection: (text) => replacements.push(text) },
 	};
-	const textNode = { getData: () => ({ type: "text", text: "one" }) };
+
+	const cardB = { getData: () => ({ type: "text", text: "Second", x: 300, y: 100 }) };
+	const cardA = { getData: () => ({ type: "text", text: "First", x: 100, y: 100 }) };
+	const cardC = { getData: () => ({ type: "text", text: "Third", x: 100, y: 260 }) };
+	const fileCard = { getData: () => ({ type: "file", file: "note.md", x: 50, y: 50 }) };
 
 	assert.equal(handleCanvasCardClipboardEvent(createEvent(canvasNode, "copy"), document, createCanvasView(
 		canvasContainer,
-		new Set([textNode, { getData: () => ({ type: "text", text: "two" }) }]),
-	)), false);
-	assert.equal(handleCardMarkdownPaste(createEvent(editorContainer.querySelector(".cm-content")), document, markdownView), false);
+		new Set([cardC, cardB, fileCard, cardA]),
+	)), true);
+	assert.equal(handleCardMarkdownPaste(createEvent(editorContent, "paste", false), document, markdownView), true);
+	assert.deepEqual(replacements, ["First\n\nSecond\n\nThird"]);
 
 	assert.equal(handleCanvasCardClipboardEvent(createEvent(canvasNode, "cut"), document, createCanvasView(
 		canvasContainer,
 		new Set([{ getData: () => ({ type: "file", file: "note.md" }) }]),
 	)), false);
-	assert.equal(handleCardMarkdownPaste(createEvent(editorContainer.querySelector(".cm-content")), document, markdownView), false);
+	assert.equal(handleCardMarkdownPaste(createEvent(editorContent), document, markdownView), false);
+	clearPendingCanvasMarkdown(document);
 	dom.window.close();
 });
 

@@ -17,7 +17,8 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
   - `canvasCardCopyToMarkdown`
   - `selectLineBeforeAll`
   - `moveLinesWithAltArrows`
-- `[Hack]` opt-in toggles (`false` by default):
+- Opt-in / `[Hack]` toggles (`false` by default):
+  - `splitMarkdownPasteIntoCanvasCards` (reverse behavior: splits blank-line-separated Markdown into multiple Canvas cards)
   - `escapeMarkdownSyntax` (with `escapeFootnoteReferences` migration fallback)
   - `showPasteOptionsPopup` (visual-only popup)
   - `pasteWebContentAsHtml` (inserts raw clipboard HTML verbatim)
@@ -31,8 +32,9 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
   1. `schedulePasteOptionsPopup` (when `[Hack] showPasteOptionsPopup` is enabled in `MarkdownView`).
   2. `handleCardMarkdownPaste` (consumes one-shot Canvas text card snapshot into `MarkdownView` or another Canvas text card editor; optionally triggers `autoExpandCanvasNode`).
   3. `pasteClipboardHtml` (when `[Hack] pasteWebContentAsHtml` is enabled in `MarkdownView`).
-  4. `handleEditorPaste` (in `MarkdownView`) or `handleCanvasMarkdownPaste` (in `CanvasView`) when `convertLatexOnPaste` or `escapeMarkdownSyntax` is enabled; bypasses internal Obsidian copies via `recentInternalMarkdownCopies`.
-  5. `handleCanvasPaste` (in `CanvasView` when `autoExpandCanvasCards` is enabled): waits for node render readiness and invokes `autoExpandCanvasNode`.
+  4. `handleCanvasSplitPaste` (when `splitMarkdownPasteIntoCanvasCards` is enabled on Canvas background): splits blank-line-separated Markdown blocks (respecting fenced code and `$$...$$`) into multiple Canvas text cards.
+  5. `handleEditorPaste` (in `MarkdownView`) or `handleCanvasMarkdownPaste` (in `CanvasView`) when `convertLatexOnPaste` or `escapeMarkdownSyntax` is enabled; bypasses internal Obsidian copies via `recentInternalMarkdownCopies`.
+  6. `handleCanvasPaste` (in `CanvasView` when `autoExpandCanvasCards` is enabled): waits for node render readiness and invokes `autoExpandCanvasNode`.
 - **`editor-change`**: `handleEditorChange` post-processes native HTML pastes (`PendingHtmlPaste`) for `\(...\)` / `\[...\]` conversion and optional `escapeObsidianSyntax`.
 
 ## Source & Test Map
@@ -45,12 +47,13 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - `src/auto-expand-canvas/canvas-auto-expand.ts`: `autoExpandCanvasNode` and `getExpandedCanvasSize` using `styles.css` measurement classes.
 - `src/auto-expand-canvas/canvas-paste.ts`: detects new/changed Canvas text cards on paste and waits for mount before sizing.
 - `src/auto-expand-canvas/canvas-markdown-escape.ts`: post-processes pasted Canvas text cards for LaTeX conversion and optional escaping.
-- `src/card-copy-to-markdown/card-copy-to-markdown.ts`: snapshots sole selected Canvas text card on copy/cut for MIME-free paste into Markdown or another Canvas card.
+- `src/auto-expand-canvas/canvas-split-paste.ts`: splits blank-line-separated Markdown into multiple Canvas text cards (`splitMarkdownPasteIntoCanvasCards`).
+- `src/card-copy-to-markdown/card-copy-to-markdown.ts`: snapshots selected Canvas text cards (sorted top-to-bottom, left-to-right, joined with `\n\n`) on copy/cut for MIME-free paste into Markdown or another Canvas card.
 - `src/editor-actions/select-line-then-all.ts` & `src/editor-actions/move-selected-lines.ts`: `Ctrl+A` and `Alt+Up/Down` editor actions.
 - `src/escape-markdown-syntax/`: `md-editor-paste-handler.ts`, `md-syntax-escaping.ts`, `md-escape-optimization.ts` (lookbehind-free escaping).
 - `src/paste-options/`: `[Hack]` inert Word-style popup (`paste-options-popup.ts`, `paste-options-menu.ts`, `paste-options-positioning.ts`).
 - `src/paste-to-html/paste-to-html.ts`: `[Hack]` raw clipboard HTML paste.
-- `tests/`: `canvas-auto-expand.test.mjs`, `card-copy-to-markdown.test.mjs`, `editor-actions.test.mjs`, `issue-report.test.mjs`, `latex-paste.test.mjs`, `md-paste-escaping.test.mjs`.
+- `tests/`: `canvas-auto-expand.test.mjs`, `canvas-split-paste.test.mjs`, `card-copy-to-markdown.test.mjs`, `editor-actions.test.mjs`, `issue-report.test.mjs`, `latex-paste.test.mjs`, `md-paste-escaping.test.mjs`.
 - `docs/legacy/`: archived historical notes and reference fixtures (`table.md`, `md-syntax-escaping.md`, `design doc.md`, `test.md`).
 
 ## Validation & Delivery

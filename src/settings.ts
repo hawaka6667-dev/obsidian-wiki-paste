@@ -9,6 +9,7 @@ export interface WikiPasteSettings {
   convertLatexOnPaste: boolean;
   autoExpandCanvasCards: boolean;
   canvasCardCopyToMarkdown: boolean;
+  splitMarkdownPasteIntoCanvasCards: boolean;
   selectLineBeforeAll: boolean;
   moveLinesWithAltArrows: boolean;
   showPasteOptionsPopup: boolean;
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: WikiPasteSettings = {
   convertLatexOnPaste: true,
   autoExpandCanvasCards: true,
   canvasCardCopyToMarkdown: true,
+  splitMarkdownPasteIntoCanvasCards: false,
   selectLineBeforeAll: true,
   moveLinesWithAltArrows: true,
   showPasteOptionsPopup: false,
@@ -38,6 +40,8 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
     convertLatexOnPaste: saved?.convertLatexOnPaste ?? DEFAULT_SETTINGS.convertLatexOnPaste,
     autoExpandCanvasCards: saved?.autoExpandCanvasCards ?? DEFAULT_SETTINGS.autoExpandCanvasCards,
     canvasCardCopyToMarkdown: saved?.canvasCardCopyToMarkdown ?? DEFAULT_SETTINGS.canvasCardCopyToMarkdown,
+    splitMarkdownPasteIntoCanvasCards:
+      saved?.splitMarkdownPasteIntoCanvasCards ?? DEFAULT_SETTINGS.splitMarkdownPasteIntoCanvasCards,
     selectLineBeforeAll: saved?.selectLineBeforeAll ?? DEFAULT_SETTINGS.selectLineBeforeAll,
     moveLinesWithAltArrows: saved?.moveLinesWithAltArrows ?? DEFAULT_SETTINGS.moveLinesWithAltArrows,
     showPasteOptionsPopup: saved?.showPasteOptionsPopup ?? DEFAULT_SETTINGS.showPasteOptionsPopup,
@@ -82,8 +86,13 @@ export class WikiPasteSettingTab extends PluginSettingTab {
     );
     this.addToggle(
       "Paste copied or cut Canvas cards to Markdown / Canvas card",
-      "Paste a single copied or cut Canvas text card as Markdown into the editor or another Canvas card.",
+      "Paste copied or cut Canvas text cards (separated by blank lines) into the editor or another Canvas card.",
       "canvasCardCopyToMarkdown",
+    );
+    this.addToggle(
+      "Split pasted Markdown into multiple Canvas cards",
+      "When pasting into Canvas, split blocks separated by blank lines into multiple text cards (off by default).",
+      "splitMarkdownPasteIntoCanvasCards",
     );
     this.addToggle(
       "OneNote-style Ctrl+A (select line, then all)",

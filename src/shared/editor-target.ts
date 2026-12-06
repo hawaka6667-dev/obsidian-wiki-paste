@@ -8,6 +8,10 @@ import type { CanvasAutoExpandNode } from "../auto-expand-canvas/canvas-auto-exp
 export interface CanvasNodeData {
   type: string;
   text?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface TextInsertionTarget {
@@ -15,18 +19,38 @@ export interface TextInsertionTarget {
 }
 
 export interface CanvasNodeLike extends Omit<Partial<CanvasAutoExpandNode>, "getData"> {
+  x?: number;
+  y?: number;
   getData?: () => CanvasNodeData;
+  attach?: () => void;
+  render?: () => void;
   child?: {
     editor?: TextInsertionTarget & Partial<Editor>;
   };
+}
+
+export interface CanvasTextNodeCreateOptions {
+  pos: { x: number; y: number };
+  size?: { width: number; height: number };
+  position?: string;
+  text?: string;
+  save?: boolean;
+  focus?: boolean;
 }
 
 export interface CanvasViewLike {
   getViewType: () => string;
   containerEl?: HTMLElement;
   canvas: {
+    readonly?: boolean;
+    config?: { defaultTextNodeDimensions?: { width: number; height: number } };
     selection?: Iterable<CanvasNodeLike>;
     nodes?: Map<string, CanvasNodeLike>;
+    posCenter?: () => { x: number; y: number };
+    createTextNode?: (options: CanvasTextNodeCreateOptions) => CanvasNodeLike;
+    deselectAll?: () => void;
+    select?: (node: CanvasNodeLike) => void;
+    requestSave?: () => void;
   };
 }
 

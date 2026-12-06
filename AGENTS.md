@@ -13,7 +13,8 @@ npm run distribute    # Deploy .dist/<version>/ to Candidate vault (E:\GameDevVa
 
 ## Git & Release Workflow (Agent-Managed)
 
-- Use standard `git` (`git status`, `git add`, `git commit` with Conventional Commits, `git push origin main`) and `gh release create <version> .dist/<version>/main.js .dist/<version>/manifest.json .dist/<version>/styles.css --title "Wiki Paste <version>" --generate-notes`.
+- The agent manages Git and GitHub Releases directly (do not re-introduce legacy sync/release wrapper scripts).
+- **Default Delivery Flow**: After any `src/` delivery passes `npm test && npm run typecheck && npm run build && npm run distribute`, automatically commit with Conventional Commits, `git push origin main`, create annotated tag `<version>`, and run `gh release create <version> .dist/<version>/main.js .dist/<version>/manifest.json .dist/<version>/styles.css --title "Wiki Paste <version>" --generate-notes` so `manifest.json` on `main` stays aligned with GitHub Releases for Obsidian Community Plugins review.
 - **Version & Delivery**: Any change under `src/` requires bumping the patch version across `package.json`, `manifest.json`, and `package-lock.json`, then running `npm test && npm run typecheck && npm run build && npm run distribute`.
 
 ## Architecture & Conventions

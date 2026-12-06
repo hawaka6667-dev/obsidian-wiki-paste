@@ -5,6 +5,7 @@ import { htmlToMarkdown, MarkdownView, Menu, Platform, Plugin, type View } from 
 import { autoExpandCanvasNode, type CanvasAutoExpandNode } from "./auto-expand-canvas/canvas-auto-expand";
 import { handleCanvasMarkdownPaste } from "./auto-expand-canvas/canvas-markdown-escape";
 import { handleCanvasPaste } from "./auto-expand-canvas/canvas-paste";
+import { handleCanvasSplitPaste } from "./auto-expand-canvas/canvas-split-paste";
 import {
   clearPendingCanvasMarkdown,
   handleCanvasCardClipboardEvent,
@@ -143,6 +144,20 @@ export default class WikiPastePlugin extends Plugin {
       }
 
       if (this.settings.pasteWebContentAsHtml && markdownView && pasteClipboardHtml(event, markdownView)) {
+        return;
+      }
+
+      if (
+        this.settings.splitMarkdownPasteIntoCanvasCards
+        && !markdownView
+        && activeView
+        && handleCanvasSplitPaste(event, activeView, {
+          escapeMarkdownSyntax: this.settings.escapeMarkdownSyntax,
+          convertLatexOnPaste: this.settings.convertLatexOnPaste,
+          autoExpandCanvasCards: this.settings.autoExpandCanvasCards,
+          htmlToMarkdown,
+        })
+      ) {
         return;
       }
 

@@ -6,6 +6,8 @@ export interface CanvasAutoExpandNodeData {
   id: string;
   type: string;
   text?: string;
+  x?: number;
+  y?: number;
   width: number;
   height: number;
 }

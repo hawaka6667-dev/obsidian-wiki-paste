@@ -29,7 +29,8 @@ Work faster in **Obsidian Canvas** without manual resizing or clipboard loss.
 ![Obsidian Canvas Auto-Expand and Card-to-Card](docs/images/feature-canvas-workflow.jpg)
 
 - **Auto-Expand Pasted Cards**: Automatically measures rendered Markdown and expands pasted Canvas text cards so content fits cleanly without inner scrollbars.
-- **Card-to-Markdown & Card-to-Card**: Copy or cut a single Canvas text card (`Ctrl+C` / `Ctrl+X`) and paste its exact Markdown directly into a **Markdown note** or **another Canvas card's editor**.
+- **Card-to-Markdown & Card-to-Card**: Copy or cut one or multiple Canvas text cards (`Ctrl+C` / `Ctrl+X`) and paste their Markdown (separated by blank lines) directly into a **Markdown note** or **another Canvas card's editor**.
+- **Markdown-to-Cards Split (Opt-in)**: Enable **Split pasted Markdown into multiple Canvas cards** in settings to automatically split blank-line-separated Markdown blocks into separate Canvas cards on paste.
 
 ---
 
@@ -52,7 +53,8 @@ Familiar editing ergonomics for both Markdown notes and Canvas text cards.
 | --- | :---: | --- |
 | **Convert and preserve pasted LaTeX** | ON | Converts web/AI math HTML and `\(...\)` / `\[...\]` to `$...$` / `$$...$$`. |
 | **Auto-expand pasted Canvas cards** | ON | Resizes Canvas text cards after pasting so content is visible. |
-| **Paste copied or cut Canvas cards to Markdown / Canvas card** | ON | Pastes a copied/cut Canvas text card into a note or another Canvas card. |
+| **Paste copied or cut Canvas cards to Markdown / Canvas card** | ON | Pastes copied/cut Canvas text cards (blank-line separated) into a note or another Canvas card. |
+| **Split pasted Markdown into multiple Canvas cards** | OFF | Splits blank-line-separated Markdown blocks into multiple Canvas cards when pasting onto Canvas. |
 | **OneNote-style Ctrl+A (select line, then all)** | ON | Progressive `Ctrl+A` / `Cmd+A` selection in Markdown & Canvas editors. |
 | **Move selected lines with Alt+Up/Down** | ON | Swap the current line or selected lines up/down with `Alt+ArrowUp` / `Alt+ArrowDown`. |
 | **[Hack] Escape pasted Markdown syntax** | OFF | Legacy opt-in: escapes Markdown/Obsidian syntax in plain-text pastes. |

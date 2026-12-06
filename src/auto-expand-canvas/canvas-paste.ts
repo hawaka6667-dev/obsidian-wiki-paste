@@ -50,7 +50,7 @@ async function expandCanvasNodeWhenReady(node: CanvasAutoExpandNode): Promise<vo
   }
 }
 
-function waitForCanvasNodeContent(node: CanvasAutoExpandNode): Promise<boolean> {
+export function waitForCanvasNodeContent(node: CanvasAutoExpandNode): Promise<boolean> {
   return new Promise((resolve) => {
     const startedAt = performance.now();
     let settled = false;

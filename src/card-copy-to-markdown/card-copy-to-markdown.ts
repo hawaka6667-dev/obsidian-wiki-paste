@@ -23,16 +23,27 @@ export function handleCanvasCardClipboardEvent(event: ClipboardEvent, document: 
   }
 
   const selectedNodes = Array.from(selection);
-  if (selectedNodes.length !== 1) {
+  const textEntries = selectedNodes
+    .map((node, index) => {
+      const data = node?.getData?.();
+      if (data?.type !== "text" || typeof data.text !== "string" || data.text.length === 0) {
+        return null;
+      }
+      return {
+        index,
+        text: data.text,
+        x: typeof data.x === "number" ? data.x : (typeof node.x === "number" ? node.x : 0),
+        y: typeof data.y === "number" ? data.y : (typeof node.y === "number" ? node.y : 0),
+      };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  if (textEntries.length === 0) {
     return false;
   }
 
-  const data = selectedNodes[0]?.getData?.();
-  if (data?.type !== "text" || typeof data.text !== "string" || data.text.length === 0) {
-    return false;
-  }
-
-  pendingCanvasMarkdown.set(document, data.text);
+  textEntries.sort((left, right) => (left.y - right.y) || (left.x - right.x) || (left.index - right.index));
+  pendingCanvasMarkdown.set(document, textEntries.map((entry) => entry.text).join("\n\n"));
   return true;
 }
 
