@@ -12,6 +12,7 @@ export interface WikiPasteSettings {
   splitMarkdownPasteIntoCanvasCards: boolean;
   selectLineBeforeAll: boolean;
   moveLinesWithAltArrows: boolean;
+  autoPairComments: boolean;
   showPasteOptionsPopup: boolean;
   pasteWebContentAsHtml: boolean;
 }
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: WikiPasteSettings = {
   splitMarkdownPasteIntoCanvasCards: false,
   selectLineBeforeAll: true,
   moveLinesWithAltArrows: true,
+  autoPairComments: true,
   showPasteOptionsPopup: false,
   pasteWebContentAsHtml: false,
 };
@@ -44,6 +46,7 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
       saved?.splitMarkdownPasteIntoCanvasCards ?? DEFAULT_SETTINGS.splitMarkdownPasteIntoCanvasCards,
     selectLineBeforeAll: saved?.selectLineBeforeAll ?? DEFAULT_SETTINGS.selectLineBeforeAll,
     moveLinesWithAltArrows: saved?.moveLinesWithAltArrows ?? DEFAULT_SETTINGS.moveLinesWithAltArrows,
+    autoPairComments: saved?.autoPairComments ?? DEFAULT_SETTINGS.autoPairComments,
     showPasteOptionsPopup: saved?.showPasteOptionsPopup ?? DEFAULT_SETTINGS.showPasteOptionsPopup,
     pasteWebContentAsHtml: saved?.pasteWebContentAsHtml ?? DEFAULT_SETTINGS.pasteWebContentAsHtml,
   };
@@ -103,6 +106,11 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "Move selected lines with Alt+Up/Down",
       "Move and swap the current line or selected lines up or down using Alt+ArrowUp and Alt+ArrowDown.",
       "moveLinesWithAltArrows",
+    );
+    this.addToggle(
+      "Auto-complete %% comments (%% → %%%%)",
+      "Automatically insert closing %% when typing %% outside code and math blocks, placing the cursor in the middle.",
+      "autoPairComments",
     );
     this.addToggle(
       "[Hack] Escape pasted Markdown syntax",

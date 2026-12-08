@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
+import { handleCommentAutoPairKeydown } from "../src/editor-actions/comment-auto-pair.ts";
 import { handleMoveSelectedLinesKeydown } from "../src/editor-actions/move-selected-lines.ts";
 import { handleSelectLineThenAllKeydown } from "../src/editor-actions/select-line-then-all.ts";
 
@@ -130,6 +131,49 @@ test("Alt+Up/Down swaps single and multi-line selections in Markdown and Canvas 
   assert.equal(handleSelectLineThenAllKeydown(createKeydownEvent(iframeCm, "a", { ctrlKey: true }), null, canvasView, { fallbackEditor: fallbackEd }), true);
   assert.deepEqual(fallbackEd.selection, { anchor: { line: 0, ch: 0 }, head: { line: 0, ch: "iframe line".length } });
   iframeDom.window.close();
+
+  dom.window.close();
+});
+
+test("auto-completes %% to %%%% with middle cursor, removes empty pair on Backspace, and skips code/math/closing %%", () => {
+  const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
+  const containerEl = dom.window.document.querySelector(".view");
+  const cmContent = containerEl.querySelector(".cm-content");
+
+  const editor = createEditor(["note %"], { line: 0, ch: 6 });
+  const view = { containerEl, editor };
+
+  // Second % completes %% -> %%%% with cursor in middle
+  const percentEvent = createKeydownEvent(cmContent, "%", { shiftKey: true });
+  assert.equal(handleCommentAutoPairKeydown(percentEvent, view), true);
+  assert.equal(percentEvent.defaultPrevented, true);
+  assert.deepEqual(editor.lines, ["note %%%%"]);
+  assert.deepEqual(editor.selection, { anchor: { line: 0, ch: 7 }, head: { line: 0, ch: 7 } });
+
+  // Immediate Backspace removes the empty %%%% pair
+  const backspaceEvent = createKeydownEvent(cmContent, "Backspace");
+  assert.equal(handleCommentAutoPairKeydown(backspaceEvent, view), true);
+  assert.equal(backspaceEvent.defaultPrevented, true);
+  assert.deepEqual(editor.lines, ["note "]);
+  assert.deepEqual(editor.selection, { anchor: { line: 0, ch: 5 }, head: { line: 0, ch: 5 } });
+
+  // Closing an existing unclosed %% does NOT auto-insert extra %%
+  const closingEditor = createEditor(["%%comment %"], { line: 0, ch: 11 });
+  assert.equal(handleCommentAutoPairKeydown(createKeydownEvent(cmContent, "%"), { containerEl, editor: closingEditor }), false);
+
+  // Skips inline code, math, and escaped \%
+  const codeEditor = createEditor(["`%` $%$ \\%"], { line: 0, ch: 2 });
+  assert.equal(handleCommentAutoPairKeydown(createKeydownEvent(cmContent, "%"), { containerEl, editor: codeEditor }), false);
+  const mathEditor = createEditor(["$%$"], { line: 0, ch: 2 });
+  assert.equal(handleCommentAutoPairKeydown(createKeydownEvent(cmContent, "%"), { containerEl, editor: mathEditor }), false);
+  const escapedEditor = createEditor(["\\%"], { line: 0, ch: 2 });
+  assert.equal(handleCommentAutoPairKeydown(createKeydownEvent(cmContent, "%"), { containerEl, editor: escapedEditor }), false);
+
+  // Works inside Canvas card via fallbackEditor
+  const canvasEditor = createEditor(["%"], { line: 0, ch: 1 });
+  assert.equal(handleCommentAutoPairKeydown(createKeydownEvent(cmContent, "%"), null, null, canvasEditor), true);
+  assert.deepEqual(canvasEditor.lines, ["%%%%"]);
+  assert.deepEqual(canvasEditor.selection, { anchor: { line: 0, ch: 2 }, head: { line: 0, ch: 2 } });
 
   dom.window.close();
 });

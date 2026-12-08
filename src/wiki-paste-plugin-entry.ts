@@ -11,6 +11,7 @@ import {
   handleCanvasCardClipboardEvent,
   handleCardMarkdownPaste,
 } from "./card-copy-to-markdown/card-copy-to-markdown";
+import { handleCommentAutoPairKeydown } from "./editor-actions/comment-auto-pair";
 import { handleMoveSelectedLinesKeydown } from "./editor-actions/move-selected-lines";
 import { handleSelectLineThenAllKeydown } from "./editor-actions/select-line-then-all";
 import {
@@ -98,13 +99,20 @@ export default class WikiPastePlugin extends Plugin {
     });
 
     this.registerDomEvent(targetDoc, "keydown", (event: KeyboardEvent) => {
-      if (!this.settings.selectLineBeforeAll && !this.settings.moveLinesWithAltArrows) {
+      if (!this.settings.selectLineBeforeAll && !this.settings.moveLinesWithAltArrows && !this.settings.autoPairComments) {
         return;
       }
 
       const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
       const activeView = markdownView ? undefined : this.getCanvasView(event);
       const fallbackEditor = this.app.workspace.activeEditor?.editor ?? null;
+
+      if (
+        this.settings.autoPairComments
+        && handleCommentAutoPairKeydown(event, markdownView, activeView, fallbackEditor)
+      ) {
+        return;
+      }
 
       if (
         this.settings.selectLineBeforeAll

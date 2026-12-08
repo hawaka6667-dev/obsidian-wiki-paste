@@ -17,6 +17,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
   - `canvasCardCopyToMarkdown`
   - `selectLineBeforeAll`
   - `moveLinesWithAltArrows`
+  - `autoPairComments`
 - Opt-in / `[Hack]` toggles (`false` by default):
   - `splitMarkdownPasteIntoCanvasCards` (reverse behavior: splits blank-line-separated Markdown into multiple Canvas cards)
   - `escapeMarkdownSyntax` (with `escapeFootnoteReferences` migration fallback)
@@ -26,8 +27,9 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 ## Runtime Dispatch Order
 
 - **`keydown` (capture phase)** in `src/wiki-paste-plugin-entry.ts`:
-  1. `handleSelectLineThenAllKeydown` (`Ctrl+A` / `Cmd+A` on macOS): selects current logical line on first press; passes through to native Select All on second press, empty lines, multi-line selections, or repeat events.
-  2. `handleMoveSelectedLinesKeydown` (`Alt+ArrowUp` / `Alt+ArrowDown`): swaps the current line or selected block with the adjacent line and shifts selection indices.
+  1. `handleCommentAutoPairKeydown` (`%%`): completes `%%` → `%%%%` with cursor in middle outside code/math/escaped/closing contexts, and deletes empty pairs on immediate `Backspace`.
+  2. `handleSelectLineThenAllKeydown` (`Ctrl+A` / `Cmd+A` on macOS): selects current logical line on first press; passes through to native Select All on second press, empty lines, multi-line selections, or repeat events.
+  3. `handleMoveSelectedLinesKeydown` (`Alt+ArrowUp` / `Alt+ArrowDown`): swaps the current line or selected block with the adjacent line and shifts selection indices.
 - **`paste` (capture phase)** in `src/wiki-paste-plugin-entry.ts`:
   1. `schedulePasteOptionsPopup` (when `[Hack] showPasteOptionsPopup` is enabled in `MarkdownView`).
   2. `handleCardMarkdownPaste` (consumes one-shot Canvas text card snapshot into `MarkdownView` or another Canvas text card editor; optionally triggers `autoExpandCanvasNode`).
@@ -49,7 +51,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - `src/auto-expand-canvas/canvas-markdown-escape.ts`: post-processes pasted Canvas text cards for LaTeX conversion and optional escaping.
 - `src/auto-expand-canvas/canvas-split-paste.ts`: splits blank-line-separated Markdown into multiple Canvas text cards (`splitMarkdownPasteIntoCanvasCards`).
 - `src/card-copy-to-markdown/card-copy-to-markdown.ts`: snapshots selected Canvas text cards (sorted top-to-bottom, left-to-right, joined with `\n\n`) on copy/cut for MIME-free paste into Markdown or another Canvas card.
-- `src/editor-actions/select-line-then-all.ts` & `src/editor-actions/move-selected-lines.ts`: `Ctrl+A` and `Alt+Up/Down` editor actions.
+- `src/editor-actions/comment-auto-pair.ts`, `select-line-then-all.ts` & `move-selected-lines.ts`: `%%` → `%%%%` comment pairing, `Ctrl+A`, and `Alt+Up/Down` editor actions.
 - `src/escape-markdown-syntax/`: `md-editor-paste-handler.ts`, `md-syntax-escaping.ts`, `md-escape-optimization.ts` (lookbehind-free escaping).
 - `src/paste-options/`: `[Hack]` inert Word-style popup (`paste-options-popup.ts`, `paste-options-menu.ts`, `paste-options-positioning.ts`).
 - `src/paste-to-html/paste-to-html.ts`: `[Hack]` raw clipboard HTML paste.

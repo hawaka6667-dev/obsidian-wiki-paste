@@ -44,6 +44,7 @@ Familiar editing ergonomics for both Markdown notes and Canvas text cards.
   - **1st press**: Selects the current line.
   - **2nd press**: Selects the entire note.
 - **Move Selected Lines (`Alt + ↑` / `Alt + ↓`)**: Moves and swaps the current line or multi-line selection up or down while keeping your cursor/selection intact.
+- **Auto-Complete `%%` Comments**: Typing `%%` automatically completes `%%%%` with your cursor centered (`%%|%%`), just like native `**` bold pairing.
 
 ---
 
@@ -57,6 +58,7 @@ Familiar editing ergonomics for both Markdown notes and Canvas text cards.
 | **Split pasted Markdown into multiple Canvas cards** | OFF | Splits blank-line-separated Markdown blocks into multiple Canvas cards when pasting onto Canvas. |
 | **OneNote-style Ctrl+A (select line, then all)** | ON | Progressive `Ctrl+A` / `Cmd+A` selection in Markdown & Canvas editors. |
 | **Move selected lines with Alt+Up/Down** | ON | Swap the current line or selected lines up/down with `Alt+ArrowUp` / `Alt+ArrowDown`. |
+| **Auto-complete %% comments (%% → %%%%)** | ON | Automatically inserts closing `%%` when typing `%%`, placing the cursor in the middle. |
 | **[Hack] Escape pasted Markdown syntax** | OFF | Legacy opt-in: escapes Markdown/Obsidian syntax in plain-text pastes. |
 | **[Hack] Show paste options popup** | OFF | Prototype opt-in: shows a Word-style visual paste options menu. |
 | **[Hack] Paste web content as raw HTML** | OFF | Experimental opt-in: inserts raw clipboard HTML unchanged. |
