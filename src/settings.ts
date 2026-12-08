@@ -89,7 +89,7 @@ export class WikiPasteSettingTab extends PluginSettingTab {
     );
     this.addToggle(
       "Paste copied or cut Canvas cards to Markdown / Canvas card",
-      "Paste copied or cut Canvas text cards (separated by blank lines) into the editor or another Canvas card.",
+      "Paste copied or cut Canvas text, image/file, or link cards (separated by blank lines) into the editor or another Canvas card.",
       "canvasCardCopyToMarkdown",
     );
     this.addToggle(

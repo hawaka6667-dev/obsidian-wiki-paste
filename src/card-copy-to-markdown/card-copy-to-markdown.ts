@@ -2,9 +2,30 @@
 // Snapshots one selected Canvas text card on copy/cut and consumes its Markdown on the next editor or Canvas-card paste.
 
 import type { MarkdownView } from "obsidian";
-import { findCanvasNodeForTarget, isCanvasView, type CanvasNodeLike } from "../shared/editor-target";
+import { findCanvasNodeForTarget, isCanvasView, type CanvasNodeData, type CanvasNodeLike } from "../shared/editor-target";
 
 const pendingCanvasMarkdown = new WeakMap<Document, string>();
+
+function serializeCanvasNodeToMarkdown(data: CanvasNodeData | undefined): string | null {
+  if (!data) {
+    return null;
+  }
+
+  if (data.type === "text" && typeof data.text === "string" && data.text.length > 0) {
+    return data.text;
+  }
+
+  if (data.type === "file" && typeof data.file === "string" && data.file.length > 0) {
+    const subpath = typeof data.subpath === "string" ? data.subpath : "";
+    return `![[${data.file}${subpath}]]`;
+  }
+
+  if (data.type === "link" && typeof data.url === "string" && data.url.length > 0) {
+    return data.url;
+  }
+
+  return null;
+}
 
 export function handleCanvasCardClipboardEvent(event: ClipboardEvent, document: Document, view: unknown): boolean {
   pendingCanvasMarkdown.delete(document);
@@ -23,27 +44,28 @@ export function handleCanvasCardClipboardEvent(event: ClipboardEvent, document: 
   }
 
   const selectedNodes = Array.from(selection);
-  const textEntries = selectedNodes
+  const markdownEntries = selectedNodes
     .map((node, index) => {
       const data = node?.getData?.();
-      if (data?.type !== "text" || typeof data.text !== "string" || data.text.length === 0) {
+      const markdown = serializeCanvasNodeToMarkdown(data);
+      if (markdown === null) {
         return null;
       }
       return {
         index,
-        text: data.text,
-        x: typeof data.x === "number" ? data.x : (typeof node.x === "number" ? node.x : 0),
-        y: typeof data.y === "number" ? data.y : (typeof node.y === "number" ? node.y : 0),
+        text: markdown,
+        x: typeof data?.x === "number" ? data.x : (typeof node.x === "number" ? node.x : 0),
+        y: typeof data?.y === "number" ? data.y : (typeof node.y === "number" ? node.y : 0),
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  if (textEntries.length === 0) {
+  if (markdownEntries.length === 0) {
     return false;
   }
 
-  textEntries.sort((left, right) => (left.y - right.y) || (left.x - right.x) || (left.index - right.index));
-  pendingCanvasMarkdown.set(document, textEntries.map((entry) => entry.text).join("\n\n"));
+  markdownEntries.sort((left, right) => (left.y - right.y) || (left.x - right.x) || (left.index - right.index));
+  pendingCanvasMarkdown.set(document, markdownEntries.map((entry) => entry.text).join("\n\n"));
   return true;
 }
 

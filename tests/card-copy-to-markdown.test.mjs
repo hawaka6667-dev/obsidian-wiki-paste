@@ -70,7 +70,7 @@ test("preserves native copy and cut and pastes a text card without clipboard MIM
 	dom.window.close();
 });
 
-test("joins multiple copied Canvas text cards with blank lines in reading order and ignores non-text cards", () => {
+test("serializes Canvas image/file, link, and mixed cards in reading order and ignores group cards", () => {
 	const dom = new JSDOM("<div class='canvas'><div class='canvas-node'></div></div><div class='editor'><div class='cm-content'></div></div>");
 	const document = dom.window.document;
 	const canvasContainer = document.querySelector(".canvas");
@@ -83,21 +83,35 @@ test("joins multiple copied Canvas text cards with blank lines in reading order 
 		editor: { replaceSelection: (text) => replacements.push(text) },
 	};
 
-	const cardB = { getData: () => ({ type: "text", text: "Second", x: 300, y: 100 }) };
-	const cardA = { getData: () => ({ type: "text", text: "First", x: 100, y: 100 }) };
-	const cardC = { getData: () => ({ type: "text", text: "Third", x: 100, y: 260 }) };
-	const fileCard = { getData: () => ({ type: "file", file: "note.md", x: 50, y: 50 }) };
+	const imageCard = { getData: () => ({ type: "file", file: "Pasted image 20261107212344.png", x: 100, y: 100 }) };
+	const textCard = { getData: () => ({ type: "text", text: "Caption", x: 100, y: 300 }) };
+	const sectionCard = { getData: () => ({ type: "file", file: "note.md", subpath: "#Heading", x: 320, y: 100 }) };
+	const linkCard = { getData: () => ({ type: "link", url: "https://obsidian.md", x: 320, y: 300 }) };
+	const groupCard = { getData: () => ({ type: "group", label: "Group", x: 0, y: 0 }) };
 
+	// Single image card -> ![[image.png]]
 	assert.equal(handleCanvasCardClipboardEvent(createEvent(canvasNode, "copy"), document, createCanvasView(
 		canvasContainer,
-		new Set([cardC, cardB, fileCard, cardA]),
+		new Set([imageCard]),
 	)), true);
 	assert.equal(handleCardMarkdownPaste(createEvent(editorContent, "paste", false), document, markdownView), true);
-	assert.deepEqual(replacements, ["First\n\nSecond\n\nThird"]);
 
+	// Mixed selection (image + file subpath + text + link + group)
+	assert.equal(handleCanvasCardClipboardEvent(createEvent(canvasNode, "copy"), document, createCanvasView(
+		canvasContainer,
+		new Set([linkCard, textCard, groupCard, sectionCard, imageCard]),
+	)), true);
+	assert.equal(handleCardMarkdownPaste(createEvent(editorContent, "paste", false), document, markdownView), true);
+
+	assert.deepEqual(replacements, [
+		"![[Pasted image 20261107212344.png]]",
+		"![[Pasted image 20261107212344.png]]\n\n![[note.md#Heading]]\n\nCaption\n\nhttps://obsidian.md",
+	]);
+
+	// Group-only selection is ignored
 	assert.equal(handleCanvasCardClipboardEvent(createEvent(canvasNode, "cut"), document, createCanvasView(
 		canvasContainer,
-		new Set([{ getData: () => ({ type: "file", file: "note.md" }) }]),
+		new Set([groupCard]),
 	)), false);
 	assert.equal(handleCardMarkdownPaste(createEvent(editorContent), document, markdownView), false);
 	clearPendingCanvasMarkdown(document);

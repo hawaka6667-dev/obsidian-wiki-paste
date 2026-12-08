@@ -29,7 +29,7 @@ Work faster in **Obsidian Canvas** without manual resizing or clipboard loss.
 ![Obsidian Canvas Auto-Expand and Card-to-Card](docs/images/feature-canvas-workflow.jpg)
 
 - **Auto-Expand Pasted Cards**: Automatically measures rendered Markdown and expands pasted Canvas text cards so content fits cleanly without inner scrollbars.
-- **Card-to-Markdown & Card-to-Card**: Copy or cut one or multiple Canvas text cards (`Ctrl+C` / `Ctrl+X`) and paste their Markdown (separated by blank lines) directly into a **Markdown note** or **another Canvas card's editor**.
+- **Card-to-Markdown & Card-to-Card**: Copy or cut one or multiple Canvas cards (text, image/file embeds as `![[...]]`, or link cards) with `Ctrl+C` / `Ctrl+X` and paste their Markdown (separated by blank lines) directly into a **Markdown note** or **another Canvas card's editor**.
 - **Markdown-to-Cards Split (Opt-in)**: Enable **Split pasted Markdown into multiple Canvas cards** in settings to automatically split blank-line-separated Markdown blocks into separate Canvas cards on paste.
 
 ---

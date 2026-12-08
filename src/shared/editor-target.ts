@@ -8,6 +8,9 @@ import type { CanvasAutoExpandNode } from "../auto-expand-canvas/canvas-auto-exp
 export interface CanvasNodeData {
   type: string;
   text?: string;
+  file?: string;
+  subpath?: string;
+  url?: string;
   x?: number;
   y?: number;
   width?: number;

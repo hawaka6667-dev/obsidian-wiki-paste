@@ -50,7 +50,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - `src/auto-expand-canvas/canvas-paste.ts`: detects new/changed Canvas text cards on paste and waits for mount before sizing.
 - `src/auto-expand-canvas/canvas-markdown-escape.ts`: post-processes pasted Canvas text cards for LaTeX conversion and optional escaping.
 - `src/auto-expand-canvas/canvas-split-paste.ts`: splits blank-line-separated Markdown into multiple Canvas text cards (`splitMarkdownPasteIntoCanvasCards`).
-- `src/card-copy-to-markdown/card-copy-to-markdown.ts`: snapshots selected Canvas text cards (sorted top-to-bottom, left-to-right, joined with `\n\n`) on copy/cut for MIME-free paste into Markdown or another Canvas card.
+- `src/card-copy-to-markdown/card-copy-to-markdown.ts`: snapshots selected Canvas cards (`text`, `file` as `![[file+subpath]]`, and `link` as URL, sorted top-to-bottom, left-to-right, joined with `\n\n`) on copy/cut for MIME-free paste into Markdown or another Canvas card.
 - `src/editor-actions/comment-auto-pair.ts`, `select-line-then-all.ts` & `move-selected-lines.ts`: `%%` → `%%%%` comment pairing, `Ctrl+A`, and `Alt+Up/Down` editor actions.
 - `src/escape-markdown-syntax/`: `md-editor-paste-handler.ts`, `md-syntax-escaping.ts`, `md-escape-optimization.ts` (lookbehind-free escaping).
 - `src/paste-options/`: `[Hack]` inert Word-style popup (`paste-options-popup.ts`, `paste-options-menu.ts`, `paste-options-positioning.ts`).
