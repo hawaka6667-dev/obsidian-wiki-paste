@@ -168,3 +168,83 @@ test("handleEditorPaste converts external LaTeX even when escapeMarkdownSyntax i
   clearRecentInternalMarkdownCopy(dom.window.document);
   dom.window.close();
 });
+
+test("reconstructs KaTeX .katex-html fragments when .katex-mathml is missing from partial selections", () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const doc = dom.window.document;
+  const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  // Partial display selection inside .katex-html (no .katex-mathml)
+  const partialKatexDisplay = `
+    <span class="katex-display">
+      <span class="katex">
+        <span class="katex-html">
+          <span class="base">
+            <span class="strut" style="height:0.8641em;"></span>
+            <span class="mord"><span>2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">1</span></span></span></span></span></span></span>
+            <span class="mrel">=</span>
+            <span class="mord"><span>2</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">7</span></span></span><span class="vlist-s">\u200b</span></span><span class="vlist-r"><span class="vlist"><span></span></span></span></span></span></span>
+            <span class="mpunct">,</span>
+            <span class="mspace" style="margin-right:1em;"></span>
+            <span class="mord"><span>8</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight"><span>1</span><span>0</span></span></span></span><span class="vlist-s">\u200b</span></span><span class="vlist-r"><span class="vlist"><span></span></span></span></span></span></span>
+          </span>
+        </span>
+      </span>
+    </span>
+  `;
+  const displayResult = convertWebHtmlWithLatex(partialKatexDisplay, doc, mockHtmlToMarkdown);
+  assert.equal(displayResult.hasMath, true);
+  assert.equal(displayResult.markdown, "$$\n2^1 = 2_7, \\quad 8_{10}\n$$");
+
+  // Standalone .base + bare atom run without .katex wrapper, including combined sub/sup, mfrac, sqrt
+  const bareAtoms = `
+    <span class="mord">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span style="top:-2.45em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">i</span></span><span style="top:-3.063em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">2</span></span></span></span></span></span>
+    <span class="mrel">=</span>
+    <span class="mord"><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord">b</span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span><span class="pstrut" style="height:3em;"></span><span class="mord">a</span></span></span></span></span></span></span></span></span></span></span>
+  `;
+  const bareResult = convertWebHtmlWithLatex(bareAtoms, doc, mockHtmlToMarkdown);
+  assert.equal(bareResult.hasMath, true);
+  assert.equal(bareResult.markdown, "$x_i^2 = \\frac{\\sqrt{a}}{b}$");
+
+  dom.window.close();
+});
+
+test("preserves file:// and Antigravity file links before htmlToMarkdown strips them", () => {
+  const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
+  const containerEl = dom.window.document.querySelector(".view");
+  const editorContent = containerEl.querySelector(".cm-content");
+  const replacements = [];
+  const editor = {
+    getSelection: () => "",
+    replaceSelection: (text) => replacements.push(text),
+    getValue: () => "",
+  };
+  const view = { containerEl, editor };
+  // Simulate Obsidian htmlToMarkdown stripping file:// hrefs and rendering link text only
+  const strippingHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  const htmlWithMathAndLink = `
+    <p>Saved in <a href="file:///C:/Users/PC/My Notes/preferences.md"><svg></svg><span>preferences.md</span></a> for <span class="katex"><annotation encoding="application/x-tex">n</annotation></span>.</p>
+  `;
+  const res = convertWebHtmlWithLatex(htmlWithMathAndLink, dom.window.document, strippingHtmlToMarkdown);
+  assert.equal(res.hasMath, true);
+  assert.equal(res.hasLinks, true);
+  assert.equal(res.markdown, "Saved in [preferences.md](file:///C:/Users/PC/My%20Notes/preferences.md) for $n$.");
+
+  // Link-only HTML without math should still preserve the link via handleEditorPaste
+  const linkOnlyEvent = createEvent(editorContent, {
+    "text/plain": "Open preferences.md.",
+    "text/html": '<p>Open <span role="link" data-path="C:\\Users\\PC\\preferences.md"><svg>M</svg>preferences.md</span>.</p>',
+  });
+  assert.equal(
+    handleEditorPaste(linkOnlyEvent, view, {
+      escapeMarkdownSyntax: true,
+      convertLatexOnPaste: true,
+      htmlToMarkdown: strippingHtmlToMarkdown,
+    }),
+    true,
+  );
+  assert.equal(replacements[0], "Open [preferences.md](file:///C:/Users/PC/preferences.md).");
+
+  dom.window.close();
+});

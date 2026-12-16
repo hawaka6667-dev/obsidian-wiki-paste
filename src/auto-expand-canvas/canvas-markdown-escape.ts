@@ -54,8 +54,8 @@ export function handleCanvasMarkdownPaste(
 
   const doc = view.containerEl?.ownerDocument ?? document;
   const isInternalCopy = consumeRecentInternalMarkdownCopy(doc, clipboardText);
-  const htmlMathResult = !isInternalCopy && clipboardHtml && shouldConvertLatex && options.htmlToMarkdown
-    ? convertWebHtmlWithLatex(clipboardHtml, doc, options.htmlToMarkdown)
+  const htmlMathResult = !isInternalCopy && clipboardHtml && options.htmlToMarkdown
+    ? convertWebHtmlWithLatex(clipboardHtml, doc, options.htmlToMarkdown, { convertLatex: shouldConvertLatex })
     : null;
 
   const beforePaste = new Map<string, string | undefined>();
@@ -82,7 +82,7 @@ export function handleCanvasMarkdownPaste(
       }
 
       let nextText = data.text;
-      if (htmlMathResult?.hasMath) {
+      if (htmlMathResult?.hasMath || htmlMathResult?.hasLinks) {
         nextText = previousText ? replaceInsertedTextDiff(previousText, data.text, htmlMathResult.markdown) : htmlMathResult.markdown;
       } else if (shouldConvertLatex) {
         nextText = convertLatexDelimiters(nextText);

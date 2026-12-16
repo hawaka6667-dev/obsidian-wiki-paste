@@ -90,13 +90,13 @@ function resolvePastedMarkdown(
   const shouldConvertLatex = options.convertLatexOnPaste ?? false;
 
   if (clipboardHtml && options.htmlToMarkdown) {
-    if (shouldConvertLatex) {
-      const converted = convertWebHtmlWithLatex(clipboardHtml, doc, options.htmlToMarkdown);
-      if (converted.hasMath) {
-        return shouldEscape
-          ? escapeObsidianSyntax(converted.markdown, { preserveLatex: true })
-          : converted.markdown;
-      }
+    const converted = convertWebHtmlWithLatex(clipboardHtml, doc, options.htmlToMarkdown, {
+      convertLatex: shouldConvertLatex,
+    });
+    if (converted.hasMath || converted.hasLinks) {
+      return shouldEscape
+        ? escapeObsidianSyntax(converted.markdown, { preserveLatex: shouldConvertLatex })
+        : converted.markdown;
     }
 
     const Parser = doc.defaultView?.DOMParser ?? window.DOMParser;

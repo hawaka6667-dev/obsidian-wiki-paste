@@ -2,7 +2,7 @@
 // Converts MathML <math> DOM trees without TeX annotations into Obsidian-compatible LaTeX strings.
 // Handles operators, fractions, scripts, roots, accents, matrices, and common Unicode math symbols.
 
-const UNICODE_TO_LATEX: Record<string, string> = {
+export const UNICODE_TO_LATEX: Record<string, string> = {
   "\u00b1": "\\pm",
   "\u2213": "\\mp",
   "\u00d7": "\\times",
@@ -114,17 +114,21 @@ const UNICODE_TO_LATEX: Record<string, string> = {
   "\u2113": "\\ell",
   "\u211c": "\\Re",
   "\u2111": "\\Im",
+  "\u2223": "\\mid",
+  "\u2224": "\\nmid",
+  "\u27e8": "\\langle",
+  "\u27e9": "\\rangle",
   "\u2135": "\\aleph",
 };
 
-const KNOWN_OPERATORS = new Set([
+export const KNOWN_OPERATORS = new Set([
   "sin", "cos", "tan", "cot", "sec", "csc",
   "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth",
   "log", "ln", "lg", "exp", "lim", "limsup", "liminf",
   "max", "min", "sup", "inf", "arg", "det", "dim", "gcd", "hom", "ker", "Pr", "deg",
 ]);
 
-const ACCENT_MAP: Record<string, string> = {
+export const ACCENT_MAP: Record<string, string> = {
   "\u00af": "\\overline",
   "\u203e": "\\overline",
   "_": "\\underline",
@@ -145,7 +149,7 @@ const LIMIT_OPS = new Set([
   "\\lim", "\\limsup", "\\liminf", "\\max", "\\min", "\\sup", "\\inf",
 ]);
 
-function mapCharacters(text: string): string {
+export function mapMathCharacters(text: string): string {
   let result = "";
   for (const ch of text) {
     result += UNICODE_TO_LATEX[ch] ?? ch;
@@ -153,7 +157,7 @@ function mapCharacters(text: string): string {
   return result;
 }
 
-function wrapBraces(tex: string): string {
+export function wrapLatexBraces(tex: string): string {
   const trimmed = tex.trim();
   if (trimmed.length <= 1 && !trimmed.startsWith("\\")) {
     return trimmed;
@@ -161,8 +165,16 @@ function wrapBraces(tex: string): string {
   return `{${trimmed}}`;
 }
 
-function escapeLatexText(text: string): string {
+export function escapeLatexText(text: string): string {
   return text.replace(/([\\{}$&#_%])/g, "\\$1");
+}
+
+function mapCharacters(text: string): string {
+  return mapMathCharacters(text);
+}
+
+function wrapBraces(tex: string): string {
+  return wrapLatexBraces(tex);
 }
 
 function isWhitespaceText(text: string): boolean {

@@ -2,12 +2,24 @@
 // Extracts web and AI-chat math formulas from clipboard HTML and converts \(...\) / \[...\] delimiters to Obsidian $/$$ syntax.
 // Provides collision-free placeholder protection so Markdown syntax escaping never corrupts LaTeX formulas.
 
+import {
+  hasStrongKatexStructure,
+  isKatexAtomElement,
+  katexHtmlToLatex,
+  katexNodesToLatex,
+} from "./katex-html-to-latex";
 import { mathMlToLatex } from "./mathml-to-latex";
 
 interface ExtractedMath {
   token: string;
   tex: string;
   display: boolean;
+}
+
+interface ExtractedLink {
+  token: string;
+  label: string;
+  uri: string;
 }
 
 interface TextSegment {
@@ -519,7 +531,7 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
     if (el.classList.contains("katex") && el.closest(".katex-display")) {
       continue;
     }
-    const rawTex = extractTexFromMathMlContainer(el);
+    const rawTex = extractTexFromMathMlContainer(el) ?? katexHtmlToLatex(el);
     if (rawTex) {
       replaceMathElementWithPlaceholder(doc, el, rawTex, isDisplayMathElement(el), nextToken, extracted);
     }
@@ -656,7 +668,237 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
     }
   }
 
+  // 9. Standalone KaTeX .katex-html (when partial selection omitted .katex / .katex-mathml)
+  for (const katexHtml of Array.from(root.querySelectorAll(".katex-html"))) {
+    if (!katexHtml.isConnected || isInsideCodeElement(katexHtml)) {
+      continue;
+    }
+    const rawTex = katexHtmlToLatex(katexHtml);
+    if (rawTex) {
+      const style = katexHtml.getAttribute("style") ?? "";
+      const isDisplay = isDisplayMathElement(katexHtml)
+        || /display\s*:\s*block/i.test(style)
+        || /text-align\s*:\s*center/i.test(style);
+      replaceMathElementWithPlaceholder(doc, katexHtml, rawTex, isDisplay, nextToken, extracted);
+    }
+  }
+
+  // 10. Standalone KaTeX .base sibling groups (when selection omitted .katex-html)
+  for (const baseEl of Array.from(root.querySelectorAll(".base"))) {
+    if (!baseEl.isConnected || isInsideCodeElement(baseEl)) {
+      continue;
+    }
+    if (!baseEl.querySelector(".mord, .mrel, .mbin, .mop, .msupsub, .vlist-t, .mfrac, .sqrt")) {
+      continue;
+    }
+
+    const group: Element[] = [baseEl];
+    let sibling = baseEl.nextSibling;
+    while (sibling) {
+      if (sibling.nodeType === 3 && !(sibling.textContent ?? "").trim()) {
+        sibling = sibling.nextSibling;
+        continue;
+      }
+      if (sibling.nodeType === 1) {
+        const sibEl = sibling as Element;
+        if (sibEl.classList.contains("base") && sibEl.querySelector(".mord, .mrel, .mbin, .mop, .msupsub, .vlist-t, .mfrac, .sqrt")) {
+          group.push(sibEl);
+          sibling = sibling.nextSibling;
+          continue;
+        }
+        if (sibEl.classList.contains("strut") || sibEl.classList.contains("mspace")) {
+          group.push(sibEl);
+          sibling = sibling.nextSibling;
+          continue;
+        }
+      }
+      break;
+    }
+
+    const rawTex = katexNodesToLatex(group);
+    if (rawTex) {
+      replaceMathElementWithPlaceholder(doc, group[0], rawTex, isDisplayMathElement(group[0]), nextToken, extracted);
+      for (let i = 1; i < group.length; i += 1) {
+        group[i].remove();
+      }
+    }
+  }
+
+  // 11. Bare KaTeX atom runs (when Chromium selection clipped inside .base)
+  const strongParents = new Set<Element>();
+  for (const strongEl of Array.from(root.querySelectorAll(".msupsub, .vlist-t, .mfrac, .sqrt"))) {
+    if (!strongEl.isConnected || isInsideCodeElement(strongEl)) {
+      continue;
+    }
+    let candidateParent = strongEl.parentElement;
+    while (candidateParent && candidateParent !== root && isKatexAtomElement(candidateParent)) {
+      candidateParent = candidateParent.parentElement;
+    }
+    if (candidateParent && !isInsideCodeElement(candidateParent)) {
+      strongParents.add(candidateParent);
+    }
+  }
+
+  for (const parent of strongParents) {
+    if (!parent.isConnected) {
+      continue;
+    }
+    const children = Array.from(parent.childNodes);
+    let idx = 0;
+    while (idx < children.length) {
+      const node = children[idx];
+      if (node.nodeType !== 1 || !isKatexAtomElement(node as Element)) {
+        idx += 1;
+        continue;
+      }
+
+      const runElements: Element[] = [];
+      let endIdx = idx;
+      while (endIdx < children.length) {
+        const cur = children[endIdx];
+        if (cur.nodeType === 3 && !(cur.textContent ?? "").trim()) {
+          endIdx += 1;
+          continue;
+        }
+        if (cur.nodeType === 1) {
+          const curEl = cur as Element;
+          if (isKatexAtomElement(curEl) || curEl.classList.contains("strut")) {
+            runElements.push(curEl);
+            endIdx += 1;
+            continue;
+          }
+        }
+        break;
+      }
+
+      if (runElements.some((el) => hasStrongKatexStructure(el))) {
+        const rawTex = katexNodesToLatex(runElements);
+        if (rawTex) {
+          replaceMathElementWithPlaceholder(doc, runElements[0], rawTex, false, nextToken, extracted);
+          for (let i = 1; i < runElements.length; i += 1) {
+            runElements[i].remove();
+          }
+        }
+      }
+      idx = endIdx;
+    }
+  }
+
   return extracted;
+}
+
+function normalizeFileLinkUri(rawValue: string, allowRawOsPath: boolean): string | null {
+  const trimmed = rawValue.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let uri = "";
+  if (/^file:\/\//i.test(trimmed)) {
+    uri = trimmed;
+  } else if (/^vscode-file:\/\//i.test(trimmed)) {
+    const withoutScheme = trimmed.replace(/^vscode-file:\/\/[^/]*/i, "");
+    uri = `file://${withoutScheme.startsWith("/") ? withoutScheme : `/${withoutScheme}`}`;
+  } else if (allowRawOsPath && /^[A-Za-z]:[/\\]/.test(trimmed)) {
+    uri = `file:///${trimmed.replace(/\\/g, "/")}`;
+  } else if (allowRawOsPath && /^\/[^/\s]/.test(trimmed)) {
+    uri = `file://${trimmed}`;
+  } else {
+    return null;
+  }
+
+  return uri
+    .replace(/ /g, "%20")
+    .replace(/\t/g, "%09")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
+}
+
+function extractCleanLinkLabel(element: Element, fallbackUri: string): string {
+  const clone = element.cloneNode(true) as Element;
+  for (const icon of Array.from(clone.querySelectorAll('svg, img, [aria-hidden="true"], .codicon, .icon'))) {
+    icon.remove();
+  }
+  const text = (clone.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (text) {
+    return text.replace(/([[\]])/g, "\\$1");
+  }
+
+  const lastSegment = fallbackUri.split("/").pop() ?? fallbackUri;
+  try {
+    return decodeURIComponent(lastSegment).replace(/([[\]])/g, "\\$1");
+  } catch {
+    return lastSegment.replace(/([[\]])/g, "\\$1");
+  }
+}
+
+function resolveElementFileUri(el: Element): string | null {
+  const tag = el.localName.toLowerCase();
+  const isSemanticLink = tag === "a" || el.getAttribute("role") === "link";
+  const href = el.getAttribute("href");
+  if (href) {
+    const normalized = normalizeFileLinkUri(href, false);
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  const uriAttrs = ["data-href", "data-uri", "data-url", "data-file-path", "data-filepath", "data-path"];
+  for (const attr of uriAttrs) {
+    const val = el.getAttribute(attr);
+    if (!val) {
+      continue;
+    }
+    const allowOsPath = isSemanticLink || attr === "data-file-path" || attr === "data-filepath";
+    const normalized = normalizeFileLinkUri(val, allowOsPath);
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  return null;
+}
+
+function extractFileLinksFromDom(doc: Document, root: Element): ExtractedLink[] {
+  const nextToken = createTokenGenerator(root.innerHTML);
+  const extracted: ExtractedLink[] = [];
+  const selector = [
+    "a[href]",
+    "[data-href]",
+    "[data-uri]",
+    "[data-url]",
+    "[data-file-path]",
+    "[data-filepath]",
+    "[data-path]",
+  ].join(", ");
+
+  for (const el of Array.from(root.querySelectorAll(selector))) {
+    if (!el.isConnected || isInsideCodeElement(el)) {
+      continue;
+    }
+    const uri = resolveElementFileUri(el);
+    if (!uri) {
+      continue;
+    }
+    const label = extractCleanLinkLabel(el, uri);
+    if (!label) {
+      continue;
+    }
+
+    const token = nextToken("WIKIPASTELINK");
+    extracted.push({ token, label, uri });
+    el.replaceWith(doc.createTextNode(token));
+  }
+
+  return extracted;
+}
+
+function restoreFileLinkPlaceholders(markdown: string, extracted: ExtractedLink[]): string {
+  let result = markdown;
+  for (const item of extracted) {
+    result = result.split(item.token).join(`[${item.label}](${item.uri})`);
+  }
+  return result;
 }
 
 function restoreMathPlaceholders(markdown: string, extracted: ExtractedMath[]): string {
@@ -692,20 +934,28 @@ export function convertWebHtmlWithLatex(
   html: string,
   doc: Document,
   htmlToMarkdown: (element: HTMLElement) => string,
-): { markdown: string; hasMath: boolean } {
+  options: { convertLatex?: boolean } = {},
+): { markdown: string; hasMath: boolean; hasLinks: boolean } {
   const Parser = doc.defaultView?.DOMParser ?? window.DOMParser;
   if (!Parser || !html) {
-    return { markdown: "", hasMath: false };
+    return { markdown: "", hasMath: false, hasLinks: false };
   }
 
+  const convertLatex = options.convertLatex ?? true;
   const parsed = new Parser().parseFromString(html, "text/html");
-  const extracted = extractMathNodesFromDom(parsed, parsed.body);
-  if (extracted.length === 0) {
-    return { markdown: "", hasMath: false };
+  const extractedMath = convertLatex ? extractMathNodesFromDom(parsed, parsed.body) : [];
+  const extractedLinks = extractFileLinksFromDom(parsed, parsed.body);
+  if (extractedMath.length === 0 && extractedLinks.length === 0) {
+    return { markdown: "", hasMath: false, hasLinks: false };
   }
 
   const rawMarkdown = htmlToMarkdown(parsed.body);
-  const convertedDelimiters = convertLatexDelimiters(rawMarkdown);
-  const restored = restoreMathPlaceholders(convertedDelimiters, extracted);
-  return { markdown: restored, hasMath: true };
+  const convertedDelimiters = convertLatex ? convertLatexDelimiters(rawMarkdown) : rawMarkdown;
+  const restoredMath = restoreMathPlaceholders(convertedDelimiters, extractedMath);
+  const restored = restoreFileLinkPlaceholders(restoredMath, extractedLinks);
+  return {
+    markdown: restored,
+    hasMath: extractedMath.length > 0,
+    hasLinks: extractedLinks.length > 0,
+  };
 }

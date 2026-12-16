@@ -91,15 +91,16 @@ export function handleEditorPaste(
   const clipboardHtml = clipboardData?.getData("text/html");
 
   if (clipboardHtml) {
-    if (shouldConvertLatex && options.htmlToMarkdown) {
+    if (options.htmlToMarkdown) {
       const converted = convertWebHtmlWithLatex(
         clipboardHtml,
         view.containerEl.ownerDocument,
         options.htmlToMarkdown,
+        { convertLatex: shouldConvertLatex },
       );
-      if (converted.hasMath) {
+      if (converted.hasMath || converted.hasLinks) {
         const finalMarkdown = shouldEscape
-          ? escapeObsidianSyntax(converted.markdown, { preserveLatex: true })
+          ? escapeObsidianSyntax(converted.markdown, { preserveLatex: shouldConvertLatex })
           : converted.markdown;
         event.preventDefault();
         event.stopPropagation();
