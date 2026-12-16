@@ -7,6 +7,7 @@ import { PluginSettingTab, Setting, type App, type Plugin } from "obsidian";
 export interface WikiPasteSettings {
   escapeMarkdownSyntax: boolean;
   convertLatexOnPaste: boolean;
+  toggleLatexDelimiterButton: boolean;
   autoExpandCanvasCards: boolean;
   canvasCardCopyToMarkdown: boolean;
   splitMarkdownPasteIntoCanvasCards: boolean;
@@ -24,6 +25,7 @@ export interface StoredWikiPasteSettings extends Partial<WikiPasteSettings> {
 export const DEFAULT_SETTINGS: WikiPasteSettings = {
   escapeMarkdownSyntax: false,
   convertLatexOnPaste: true,
+  toggleLatexDelimiterButton: true,
   autoExpandCanvasCards: true,
   canvasCardCopyToMarkdown: true,
   splitMarkdownPasteIntoCanvasCards: false,
@@ -40,6 +42,7 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
       ?? saved?.escapeFootnoteReferences
       ?? DEFAULT_SETTINGS.escapeMarkdownSyntax,
     convertLatexOnPaste: saved?.convertLatexOnPaste ?? DEFAULT_SETTINGS.convertLatexOnPaste,
+    toggleLatexDelimiterButton: saved?.toggleLatexDelimiterButton ?? DEFAULT_SETTINGS.toggleLatexDelimiterButton,
     autoExpandCanvasCards: saved?.autoExpandCanvasCards ?? DEFAULT_SETTINGS.autoExpandCanvasCards,
     canvasCardCopyToMarkdown: saved?.canvasCardCopyToMarkdown ?? DEFAULT_SETTINGS.canvasCardCopyToMarkdown,
     splitMarkdownPasteIntoCanvasCards:
@@ -81,6 +84,11 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "Convert and preserve pasted LaTeX",
       "Convert copied web/AI math formulas and \\(...\\) / \\[...\\] delimiters to $...$ and $$...$$, and keep LaTeX unescaped.",
       "convertLatexOnPaste",
+    );
+    this.addToggle(
+      "Toggle $ / $$ LaTeX delimiter button",
+      "Show a hover button on rendered math in Live Preview (next to </> on $$ blocks and beside inline $...$) to switch between single $ and double $$ rendering.",
+      "toggleLatexDelimiterButton",
     );
     this.addToggle(
       "Auto-expand pasted Canvas cards",

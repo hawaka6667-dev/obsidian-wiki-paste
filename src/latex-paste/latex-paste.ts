@@ -31,7 +31,7 @@ interface TextSegment {
 
 const MATH_SIGNAL_PATTERN = /\\[A-Za-z{}\\,;:!]|[\^_=+<>*/{}]/;
 
-function isEscapedByBackslash(text: string, index: number): boolean {
+export function isEscapedByBackslash(text: string, index: number): boolean {
   let slashes = 0;
   for (let pos = index - 1; pos >= 0 && text[pos] === "\\"; pos -= 1) {
     slashes += 1;
@@ -52,7 +52,7 @@ function createTokenGenerator(source: string): (prefix: string) => string {
   };
 }
 
-function splitCodeAndTextSegments(input: string): TextSegment[] {
+export function splitCodeAndTextSegments(input: string): TextSegment[] {
   const segments: TextSegment[] = [];
   let textStart = 0;
   let index = 0;
@@ -138,7 +138,7 @@ function splitCodeAndTextSegments(input: string): TextSegment[] {
   return segments;
 }
 
-function findClosingInlineDollar(text: string, openingIndex: number): number {
+export function findClosingInlineDollar(text: string, openingIndex: number): number {
   for (let index = openingIndex + 1; index < text.length; index += 1) {
     const ch = text[index];
     if (ch === "\n" || ch === "\r") {
@@ -148,26 +148,26 @@ function findClosingInlineDollar(text: string, openingIndex: number): number {
       continue;
     }
     if (text[index + 1] === "$") {
-      continue;
+      return -1;
     }
     const prev = text[index - 1];
     if (/\s/.test(prev)) {
-      continue;
+      return -1;
     }
     const body = text.slice(openingIndex + 1, index);
     if (!body.trim()) {
-      continue;
+      return -1;
     }
     const next = text[index + 1];
     if (next !== undefined && /\d/.test(next) && !/[\\^_{}]/.test(body)) {
-      continue;
+      return -1;
     }
     return index;
   }
   return -1;
 }
 
-function findClosingBlockDollar(text: string, openingIndex: number): number {
+export function findClosingBlockDollar(text: string, openingIndex: number): number {
   for (let index = openingIndex + 2; index + 1 < text.length; index += 1) {
     if (text[index] === "$" && text[index + 1] === "$" && !isEscapedByBackslash(text, index)) {
       const body = text.slice(openingIndex + 2, index);

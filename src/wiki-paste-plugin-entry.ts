@@ -21,6 +21,11 @@ import {
   handleEditorPaste,
   handleObsidianCopy,
 } from "./escape-markdown-syntax/md-editor-paste-handler";
+import {
+  LatexDelimiterToggleController,
+  toggleLatexDelimiterAtCursor,
+  type ToggleableEditor,
+} from "./latex-toggle/latex-delimiter-toggle";
 import { closePasteOptionsPopup, showPasteOptionsPopup } from "./paste-options/paste-options-popup";
 import {
   clearRecentInternalHtmlCopy,
@@ -33,18 +38,66 @@ import {
   type StoredWikiPasteSettings,
   type WikiPasteSettings,
 } from "./settings";
-import { containerContainsTarget } from "./shared/editor-target";
+import { containerContainsTarget, resolveActiveCmEditor } from "./shared/editor-target";
 import { openIssueReport } from "./shared/issue-report";
 
 export default class WikiPastePlugin extends Plugin {
   settings!: WikiPasteSettings;
   private readonly observedDocuments = new WeakSet<Document>();
+  private readonly attachedDocuments = new Set<Document>();
   private iframeObserver: MutationObserver | null = null;
+  private readonly latexToggleController = new LatexDelimiterToggleController({
+    isEnabled: () => this.settings.toggleLatexDelimiterButton,
+    resolveEditorForTarget: (target) => {
+      const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+      const activeView = markdownView ? undefined : this.getCanvasViewForNode(target);
+      const fallbackEditor = this.app.workspace.activeEditor?.editor ?? null;
+      const editor = resolveActiveCmEditor(target, markdownView, activeView, fallbackEditor);
+      if (
+        editor
+        && typeof editor.getValue === "function"
+        && typeof editor.getCursor === "function"
+        && typeof editor.posToOffset === "function"
+        && typeof editor.offsetToPos === "function"
+        && typeof editor.replaceRange === "function"
+      ) {
+        return editor as ToggleableEditor;
+      }
+      return null;
+    },
+    createButton: (parent, options) => parent.createEl("button", {
+      cls: options.cls,
+      text: options.text,
+      attr: {
+        type: "button",
+        "aria-label": options.title,
+        title: options.title,
+      },
+    }),
+  });
 
   async onload(): Promise<void> {
     const savedSettings = await this.loadData() as StoredWikiPasteSettings | null;
     this.settings = normalizeSettings(savedSettings);
     this.addSettingTab(new WikiPasteSettingTab(this.app, this));
+
+    this.addCommand({
+      id: "toggle-latex-delimiters",
+      name: "Toggle inline $...$ / display $$...$$ math",
+      checkCallback: (checking) => {
+        const editor = this.app.workspace.activeEditor?.editor
+          ?? this.app.workspace.getActiveViewOfType(MarkdownView)?.editor
+          ?? null;
+        if (!editor) {
+          return false;
+        }
+        if (checking) {
+          return true;
+        }
+        toggleLatexDelimiterAtCursor(editor as ToggleableEditor);
+        return true;
+      },
+    });
 
     this.addCommand({
       id: "submit-issue",
@@ -59,6 +112,9 @@ export default class WikiPastePlugin extends Plugin {
       clearRecentInternalMarkdownCopy(document);
       clearRecentInternalHtmlCopy(document);
       clearPendingCanvasMarkdown(document);
+      for (const doc of this.attachedDocuments) {
+        this.latexToggleController.hideAll(doc);
+      }
     });
 
     this.registerEvent(this.app.workspace.on("editor-change", (editor) => {
@@ -73,6 +129,11 @@ export default class WikiPastePlugin extends Plugin {
       return;
     }
     this.observedDocuments.add(targetDoc);
+    this.attachedDocuments.add(targetDoc);
+
+    this.latexToggleController.attachToDocument(targetDoc, (el, type, callback, options) => {
+      this.registerDomEvent(el, type, callback, options);
+    });
 
     this.registerDomEvent(targetDoc, "copy", (event: ClipboardEvent) => {
       if (this.settings.canvasCardCopyToMarkdown) {
@@ -249,11 +310,15 @@ export default class WikiPastePlugin extends Plugin {
     if (key === "showPasteOptionsPopup" && !value) {
       closePasteOptionsPopup(document);
     }
+    if (key === "toggleLatexDelimiterButton" && !value) {
+      for (const doc of this.attachedDocuments) {
+        this.latexToggleController.hideAll(doc);
+      }
+    }
     await this.saveData(this.settings);
   }
 
-  private getCanvasView(event: Event): View | undefined {
-    const target = event.target as Node | null;
+  private getCanvasViewForNode(target: Node | null): View | undefined {
     const canvasLeaves = this.app.workspace.getLeavesOfType("canvas");
     if (target) {
       const matchingLeaf = canvasLeaves.find((leaf) => containerContainsTarget(leaf.view.containerEl, target));
@@ -264,6 +329,10 @@ export default class WikiPastePlugin extends Plugin {
 
     const recentLeaf = this.app.workspace.getMostRecentLeaf();
     return recentLeaf?.view?.getViewType() === "canvas" ? recentLeaf.view : undefined;
+  }
+
+  private getCanvasView(event: Event): View | undefined {
+    return this.getCanvasViewForNode(event.target as Node | null);
   }
 
   private schedulePasteOptionsPopup(view: MarkdownView, event: ClipboardEvent): void {
@@ -278,6 +347,10 @@ export default class WikiPastePlugin extends Plugin {
   onunload(): void {
     this.iframeObserver?.disconnect();
     this.iframeObserver = null;
+    for (const doc of this.attachedDocuments) {
+      this.latexToggleController.hideAll(doc);
+    }
+    this.attachedDocuments.clear();
     clearRecentInternalHtmlCopy(document);
     clearPendingCanvasMarkdown(document);
     closePasteOptionsPopup(document);
