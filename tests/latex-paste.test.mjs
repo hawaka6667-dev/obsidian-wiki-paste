@@ -206,6 +206,14 @@ test("reconstructs KaTeX .katex-html fragments when .katex-mathml is missing fro
   assert.equal(bareResult.hasMath, true);
   assert.equal(bareResult.markdown, "$x_i^2 = \\frac{\\sqrt{a}}{b}$");
 
+  // Fragmented KaTeX spans across separate wrappers with .mspace operator padding & .op-limits
+  const fragmentedDisplay = `
+    <span><span class="mord"><span>e</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span style="top:-2.55em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">k</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span style="top:-2.0em;"><span class="pstrut" style="height:3em;"></span><span class="mord mtight">i</span></span><span style="top:-3.0em;"><span class="pstrut" style="height:3em;"></span><span class="mop">∑</span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span>r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist"><span style="top:-2.55em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">i</span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span><span class="mopen">(</span><span class="mord">-</span><span class="mord">1</span><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist"><span style="top:-3.063em;"><span class="pstrut" style="height:2.7em;"></span><span class="mord mtight">k</span></span></span></span></span></span></span>
+  `;
+  const mergedResult = convertWebHtmlWithLatex(fragmentedDisplay, doc, mockHtmlToMarkdown);
+  assert.equal(mergedResult.hasMath, true);
+  assert.equal(mergedResult.markdown, "$$\ne_k = \\sum_i r_i = (-1)^k\n$$");
+
   dom.window.close();
 });
 

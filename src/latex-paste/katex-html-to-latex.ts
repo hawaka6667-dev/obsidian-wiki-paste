@@ -70,6 +70,47 @@ function isKatexIgnoredElement(el: Element): boolean {
   );
 }
 
+function hasOwnKatexClass(el: Element): boolean {
+  for (const cls of Array.from(el.classList)) {
+    if (KATEX_ATOM_CLASSES.has(cls)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isTransparentKatexWrapper(el: Element): boolean {
+  if (el.localName.toLowerCase() !== "span" || hasOwnKatexClass(el) || el.children.length === 0) {
+    return false;
+  }
+  return Array.from(el.children).every(
+    (child) => isKatexAtomElement(child) || isKatexIgnoredElement(child),
+  );
+}
+
+function appendElementParts(el: Element, parts: KatexPart[]): void {
+  if (isKatexIgnoredElement(el) || el.classList.contains("katex-mathml")) {
+    return;
+  }
+  if (isTransparentKatexWrapper(el) || el.classList.contains("base")) {
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === 3) {
+        const text = (child.textContent ?? "").replace(/[\u00a0\u200b-\u200d\ufeff]/g, "").trim();
+        if (text) {
+          parts.push({ tex: mapMathCharacters(text), role: "ord" });
+        }
+      } else if (child.nodeType === 1) {
+        appendElementParts(child as Element, parts);
+      }
+    }
+    return;
+  }
+  const part = convertElement(el);
+  if (part.tex) {
+    parts.push(part);
+  }
+}
+
 function getAtomRole(el: Element): AtomRole {
   if (el.classList.contains("msupsub")) {
     return "supsub";
@@ -130,13 +171,7 @@ function convertRowContent(rowEl: Element): string {
     }
     if (child.nodeType === 1) {
       const el = child as Element;
-      if (isKatexIgnoredElement(el)) {
-        continue;
-      }
-      const part = convertElement(el);
-      if (part.tex) {
-        parts.push(part);
-      }
+      appendElementParts(el, parts);
     }
   }
   return joinKatexParts(parts);
@@ -159,6 +194,12 @@ function joinKatexParts(parts: KatexPart[]): string {
     }
 
     if (part.role === "space") {
+      if (tex === " ") {
+        if (out && !out.endsWith(" ")) {
+          prevRole = "space";
+        }
+        continue;
+      }
       if (out && !out.endsWith(" ")) {
         out += " ";
       }
@@ -183,6 +224,7 @@ function joinKatexParts(parts: KatexPart[]): string {
         || (part.role === "bin" && !isUnaryBin)
         || (prevRole === "punct" && part.role !== "close" && part.role !== "punct")
         || (/[,;]$/.test(out) && part.role !== "close" && part.role !== "punct" && !/^[.,;:!?)\]}_^'\s]/.test(tex))
+        || (/[=<>]$/.test(out) && part.role !== "close" && part.role !== "punct" && !/^[.,;:!?)\]}_^'\s]/.test(tex))
         || (prevRole === "space" && !/^[.,;:!?)\]}_^']/.test(tex))
         || (prevRole === "op" && /^[A-Za-z0-9\\]/.test(tex))
         || (/\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(tex));
@@ -211,13 +253,7 @@ function convertMspace(el: Element): string {
   if (width >= 0.9) {
     return "\\quad";
   }
-  if (width >= 0.26) {
-    return "\\;";
-  }
-  if (width >= 0.19) {
-    return "\\:";
-  }
-  return "\\,";
+  return " ";
 }
 
 function convertMsupsub(el: Element): string {
@@ -438,13 +474,7 @@ function convertChildren(el: Element): string {
     }
     if (child.nodeType === 1) {
       const childEl = child as Element;
-      if (isKatexIgnoredElement(childEl)) {
-        continue;
-      }
-      const part = convertElement(childEl);
-      if (part.tex) {
-        parts.push(part);
-      }
+      appendElementParts(childEl, parts);
     }
   }
   return joinKatexParts(parts);
@@ -519,6 +549,11 @@ export function isKatexAtomElement(el: Element): boolean {
       return true;
     }
   }
+  if (el.localName.toLowerCase() === "span" && el.children.length > 0) {
+    return Array.from(el.children).every(
+      (child) => isKatexAtomElement(child) || isKatexIgnoredElement(child),
+    );
+  }
   return false;
 }
 
@@ -541,13 +576,7 @@ export function katexHtmlToLatex(container: Element): string {
 export function katexNodesToLatex(nodes: Element[]): string {
   const parts: KatexPart[] = [];
   for (const node of nodes) {
-    if (isKatexIgnoredElement(node)) {
-      continue;
-    }
-    const part = convertElement(node);
-    if (part.tex) {
-      parts.push(part);
-    }
+    appendElementParts(node, parts);
   }
   return joinKatexParts(parts).replace(/\s{2,}/g, " ").trim();
 }

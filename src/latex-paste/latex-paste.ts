@@ -14,6 +14,8 @@ interface ExtractedMath {
   token: string;
   tex: string;
   display: boolean;
+  fromKatexFallback?: boolean;
+  hasOpLimits?: boolean;
 }
 
 interface ExtractedLink {
@@ -501,6 +503,7 @@ function replaceMathElementWithPlaceholder(
   display: boolean,
   nextToken: (prefix: string) => string,
   extracted: ExtractedMath[],
+  meta: { fromKatexFallback?: boolean; hasOpLimits?: boolean } = {},
 ): void {
   const cleanedTex = normalizeExtractedTex(stripZhihuTrailingBreak(tex, target), display);
   if (!cleanedTex) {
@@ -508,7 +511,13 @@ function replaceMathElementWithPlaceholder(
   }
 
   const token = nextToken("WIKIPASTEMATH");
-  extracted.push({ token, tex: cleanedTex, display });
+  extracted.push({
+    token,
+    tex: cleanedTex,
+    display,
+    fromKatexFallback: meta.fromKatexFallback,
+    hasOpLimits: meta.hasOpLimits,
+  });
 
   if (display) {
     const block = doc.createElementNS("http://www.w3.org/1999/xhtml", "p");
@@ -531,9 +540,13 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
     if (el.classList.contains("katex") && el.closest(".katex-display")) {
       continue;
     }
-    const rawTex = extractTexFromMathMlContainer(el) ?? katexHtmlToLatex(el);
+    const mathMlTex = extractTexFromMathMlContainer(el);
+    const rawTex = mathMlTex ?? katexHtmlToLatex(el);
     if (rawTex) {
-      replaceMathElementWithPlaceholder(doc, el, rawTex, isDisplayMathElement(el), nextToken, extracted);
+      replaceMathElementWithPlaceholder(doc, el, rawTex, isDisplayMathElement(el), nextToken, extracted, {
+        fromKatexFallback: !mathMlTex,
+        hasOpLimits: !mathMlTex && Boolean(el.querySelector(".op-limits")),
+      });
     }
   }
 
@@ -679,7 +692,10 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
       const isDisplay = isDisplayMathElement(katexHtml)
         || /display\s*:\s*block/i.test(style)
         || /text-align\s*:\s*center/i.test(style);
-      replaceMathElementWithPlaceholder(doc, katexHtml, rawTex, isDisplay, nextToken, extracted);
+      replaceMathElementWithPlaceholder(doc, katexHtml, rawTex, isDisplay, nextToken, extracted, {
+        fromKatexFallback: true,
+        hasOpLimits: Boolean(katexHtml.querySelector(".op-limits")),
+      });
     }
   }
 
@@ -706,7 +722,7 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
           sibling = sibling.nextSibling;
           continue;
         }
-        if (sibEl.classList.contains("strut") || sibEl.classList.contains("mspace")) {
+        if (sibEl.classList.contains("strut") || sibEl.classList.contains("mspace") || sibEl.localName.toLowerCase() === "wbr") {
           group.push(sibEl);
           sibling = sibling.nextSibling;
           continue;
@@ -717,7 +733,11 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
 
     const rawTex = katexNodesToLatex(group);
     if (rawTex) {
-      replaceMathElementWithPlaceholder(doc, group[0], rawTex, isDisplayMathElement(group[0]), nextToken, extracted);
+      const hasOpLimits = group.some((el) => el.classList.contains("op-limits") || Boolean(el.querySelector(".op-limits")));
+      replaceMathElementWithPlaceholder(doc, group[0], rawTex, isDisplayMathElement(group[0]), nextToken, extracted, {
+        fromKatexFallback: true,
+        hasOpLimits,
+      });
       for (let i = 1; i < group.length; i += 1) {
         group[i].remove();
       }
@@ -762,7 +782,7 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
         }
         if (cur.nodeType === 1) {
           const curEl = cur as Element;
-          if (isKatexAtomElement(curEl) || curEl.classList.contains("strut")) {
+          if (isKatexAtomElement(curEl) || curEl.classList.contains("strut") || curEl.localName.toLowerCase() === "wbr") {
             runElements.push(curEl);
             endIdx += 1;
             continue;
@@ -774,7 +794,11 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
       if (runElements.some((el) => hasStrongKatexStructure(el))) {
         const rawTex = katexNodesToLatex(runElements);
         if (rawTex) {
-          replaceMathElementWithPlaceholder(doc, runElements[0], rawTex, false, nextToken, extracted);
+          const hasOpLimits = runElements.some((el) => el.classList.contains("op-limits") || Boolean(el.querySelector(".op-limits")));
+          replaceMathElementWithPlaceholder(doc, runElements[0], rawTex, false, nextToken, extracted, {
+            fromKatexFallback: true,
+            hasOpLimits,
+          });
           for (let i = 1; i < runElements.length; i += 1) {
             runElements[i].remove();
           }
@@ -901,10 +925,69 @@ function restoreFileLinkPlaceholders(markdown: string, extracted: ExtractedLink[
   return result;
 }
 
-function restoreMathPlaceholders(markdown: string, extracted: ExtractedMath[]): string {
-  let result = markdown;
+function mergeAdjacentKatexPlaceholders(markdown: string, extracted: ExtractedMath[]): ExtractedMath[] {
+  const byToken = new Map(extracted.map((item) => [item.token, item]));
+  const merged: ExtractedMath[] = [];
+  const tokenPattern = /WIKIPASTEMATH\d+END/g;
+  const matches = [...markdown.matchAll(tokenPattern)].filter((match) => byToken.has(match[0]));
+
+  for (let i = 0; i < matches.length; i += 1) {
+    const firstMatch = matches[i];
+    const firstItem = byToken.get(firstMatch[0])!;
+    if (!firstItem.fromKatexFallback || firstItem.display) {
+      merged.push(firstItem);
+      continue;
+    }
+
+    let combinedTex = firstItem.tex;
+    let combinedHasOpLimits = Boolean(firstItem.hasOpLimits);
+    let lastEnd = firstMatch.index + firstMatch[0].length;
+    let groupEndIdx = i;
+
+    while (groupEndIdx + 1 < matches.length) {
+      const nextMatch = matches[groupEndIdx + 1];
+      const gap = markdown.slice(lastEnd, nextMatch.index);
+      const nextItem = byToken.get(nextMatch[0])!;
+      if (!nextItem.fromKatexFallback || nextItem.display || !/^[ \t]*$/.test(gap)) {
+        break;
+      }
+      combinedTex = `${combinedTex} ${nextItem.tex}`.replace(/\s{2,}/g, " ").trim();
+      combinedHasOpLimits = combinedHasOpLimits || Boolean(nextItem.hasOpLimits);
+      lastEnd = nextMatch.index + nextMatch[0].length;
+      groupEndIdx += 1;
+    }
+
+    if (groupEndIdx > i) {
+      const span = markdown.slice(firstMatch.index, lastEnd);
+      const isSoleLineOrDoc = markdown.trim() === span;
+      merged.push({
+        token: span,
+        tex: combinedTex,
+        display: isSoleLineOrDoc && combinedHasOpLimits,
+      });
+      i = groupEndIdx;
+    } else {
+      const isSoleLineOrDoc = markdown.trim() === firstItem.token;
+      merged.push({
+        ...firstItem,
+        display: firstItem.display || (isSoleLineOrDoc && Boolean(firstItem.hasOpLimits)),
+      });
+    }
+  }
 
   for (const item of extracted) {
+    if (!byToken.has(item.token)) {
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function restoreMathPlaceholders(markdown: string, extracted: ExtractedMath[]): string {
+  const normalizedItems = mergeAdjacentKatexPlaceholders(markdown, extracted);
+  let result = markdown;
+
+  for (const item of normalizedItems) {
     if (!item.display) {
       result = result.split(item.token).join(`$${item.tex}$`);
       continue;
