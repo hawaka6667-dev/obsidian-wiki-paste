@@ -9,7 +9,7 @@ import {
   toggleMathSpanInText,
 } from "../src/latex-toggle/latex-delimiter-toggle.ts";
 
-function createMockEditor(initialValue, cursorOffset = 0, posMap = new Map()) {
+function createMockEditor(initialValue, cursorOffset = 0, posMap = new Map(), contentDOM = undefined) {
   let value = initialValue;
   let currentOffset = cursorOffset;
 
@@ -35,6 +35,7 @@ function createMockEditor(initialValue, cursorOffset = 0, posMap = new Map()) {
   return {
     getValue: () => value,
     getCursor: () => offsetToPos(currentOffset),
+    getCursorOffset: () => currentOffset,
     setCursor: (pos) => {
       currentOffset = posToOffset(pos);
     },
@@ -47,6 +48,7 @@ function createMockEditor(initialValue, cursorOffset = 0, posMap = new Map()) {
     },
     cm: {
       posAtDOM: (node) => posMap.get(node) ?? 0,
+      contentDOM,
     },
   };
 }
@@ -117,6 +119,7 @@ test("LatexDelimiterToggleController injects block $ button and shows inline $$ 
         <div class="cm-content">
           <div class="cm-line">
             <span class="math math-inline"><mjx-container class="MathJax">x^2</mjx-container></span>
+            <span class="cm-math">r_{i_k}</span>
           </div>
           <div class="cm-embed-block math-block">
             <mjx-container class="MathJax" display="true">e_k</mjx-container>
@@ -132,14 +135,20 @@ test("LatexDelimiterToggleController injects block $ button and shows inline $$ 
   globalThis.window = dom.window;
 
   try {
+    const cmContent = doc.querySelector(".cm-content");
+    let blurCount = 0;
+    cmContent.blur = () => {
+      blurCount += 1;
+    };
     const inlineMath = doc.querySelector(".cm-line mjx-container");
+    const rawMathToken = doc.querySelector(".cm-line .cm-math");
     const blockMath = doc.querySelector(".cm-embed-block.math-block");
     const initialDoc = "$x^2$\n$$\ne_k = \\sum r_i\n$$";
     const posMap = new Map([
       [inlineMath, 0],
       [blockMath, 6],
     ]);
-    const editor = createMockEditor(initialDoc, 0, posMap);
+    const editor = createMockEditor(initialDoc, 0, posMap, cmContent);
 
     let enabled = true;
     const controller = new LatexDelimiterToggleController({
@@ -158,15 +167,20 @@ test("LatexDelimiterToggleController injects block $ button and shows inline $$ 
 
     controller.attachToDocument(doc, (el, type, cb, opts) => el.addEventListener(type, cb, opts));
 
+    // Hover raw .cm-math source token (being edited) -> must NOT show floating $$ pill
+    rawMathToken.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
+    assert.equal(doc.body.querySelector(".wiki-paste-math-toggle-inline"), null);
+
     // Hover display math block -> inserts $ button before .edit-block-button
     blockMath.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
     const blockBtn = blockMath.querySelector(".wiki-paste-math-toggle-block");
     assert.ok(blockBtn);
     assert.equal(blockBtn.nextElementSibling?.classList.contains("edit-block-button"), true);
 
-    // Click block $ button -> converts $$...$$ to $...$
+    // Click block $ button -> converts $$...$$ to $...$ and blurs editor so Live Preview renders immediately
     blockBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     assert.equal(editor.getValue(), "$x^2$\n$e_k = \\sum r_i$");
+    assert.equal(blurCount, 1);
 
     // Hover inline math -> shows floating $$ pill outside .cm-content
     inlineMath.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
@@ -174,10 +188,11 @@ test("LatexDelimiterToggleController injects block $ button and shows inline $$ 
     assert.ok(inlinePill);
     assert.equal(inlinePill.hidden, false);
 
-    // Click inline $$ pill -> converts $x^2$ to $$\nx^2\n$$ and hides pill
+    // Click inline $$ pill -> converts $x^2$ to $$\nx^2\n$$, blurs editor, and hides pill
     inlinePill.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     assert.equal(editor.getValue(), "$$\nx^2\n$$\n$e_k = \\sum r_i$");
     assert.equal(inlinePill.hidden, true);
+    assert.equal(blurCount, 2);
 
     // Disabling hides buttons
     enabled = false;

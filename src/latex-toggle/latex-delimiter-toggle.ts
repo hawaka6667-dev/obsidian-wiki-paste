@@ -30,6 +30,7 @@ export interface MathToggleEdit {
 export type ToggleableEditor = Pick<Editor, "getValue" | "getCursor" | "posToOffset" | "offsetToPos" | "replaceRange" | "setCursor"> & {
   cm?: {
     posAtDOM?: (node: Node, offset?: number) => number;
+    contentDOM?: HTMLElement;
   };
 };
 
@@ -238,6 +239,7 @@ export function toggleLatexDelimiterAtOffset(
   editor: ToggleableEditor,
   offset: number,
   expectedKind?: MathSpanKind,
+  options: { placeCursorInside?: boolean } = {},
 ): boolean {
   const text = editor.getValue();
   const span = findMathSpanAtOffset(text, offset, expectedKind);
@@ -256,7 +258,10 @@ export function toggleLatexDelimiterAtOffset(
     editor.offsetToPos(edit.to),
   );
   if (typeof editor.setCursor === "function") {
-    editor.setCursor(editor.offsetToPos(edit.cursorOffset));
+    const nextOffset = options.placeCursorInside
+      ? edit.cursorOffset
+      : edit.from + edit.replacement.length;
+    editor.setCursor(editor.offsetToPos(nextOffset));
   }
   return true;
 }
@@ -264,7 +269,7 @@ export function toggleLatexDelimiterAtOffset(
 /** Toggles the math formula under the active cursor (for Command Palette execution). */
 export function toggleLatexDelimiterAtCursor(editor: ToggleableEditor): boolean {
   const offset = editor.posToOffset(editor.getCursor("from"));
-  return toggleLatexDelimiterAtOffset(editor, offset);
+  return toggleLatexDelimiterAtOffset(editor, offset, undefined, { placeCursorInside: true });
 }
 
 function setFloatingCoords(el: HTMLElement, left: number, top: number): void {
@@ -281,12 +286,15 @@ function resolveInlineMathElement(target: Element): HTMLElement | null {
   if (!target.closest(".cm-content") || target.closest(".cm-embed-block.math-block")) {
     return null;
   }
-  const candidate = target.closest<HTMLElement>("mjx-container")
-    ?? target.closest<HTMLElement>(".math.math-inline, .cm-math");
-  if (!candidate || !candidate.closest(".cm-line")) {
-    return null;
+  const mjx = target.closest<HTMLElement>("mjx-container");
+  if (mjx && mjx.closest(".cm-line")) {
+    return mjx;
   }
-  return candidate;
+  const inlineWrapper = target.closest<HTMLElement>(".math.math-inline");
+  if (inlineWrapper && inlineWrapper.closest(".cm-line") && inlineWrapper.querySelector("mjx-container")) {
+    return inlineWrapper;
+  }
+  return null;
 }
 
 /** Manages Live Preview hover toggle buttons for block $$...$$ and inline $...$ formulas. */
@@ -316,6 +324,13 @@ export class LatexDelimiterToggleController {
     registerDomEvent(doc, "mouseover", (event: MouseEvent) => {
       this.handleMouseOver(doc, event.target as Element | null);
     });
+
+    registerDomEvent(doc, "mousedown", (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest(".wiki-paste-math-toggle")) {
+        this.hideInlinePill(doc);
+      }
+    }, { capture: true });
 
     registerDomEvent(doc, "scroll", () => {
       this.hideInlinePill(doc);
@@ -390,7 +405,7 @@ export class LatexDelimiterToggleController {
       if (!editor) {
         return;
       }
-      this.toggleFromDomElement(editor, mathBlock, "display");
+      this.toggleFromDomElement(editor, mathBlock, "display", mathBlock.ownerDocument);
     });
   }
 
@@ -424,7 +439,7 @@ export class LatexDelimiterToggleController {
       if (!active || active.doc !== doc) {
         return;
       }
-      this.toggleFromDomElement(active.editor, active.mathEl, "inline");
+      this.toggleFromDomElement(active.editor, active.mathEl, "inline", doc);
       this.hideInlinePill(doc);
     });
 
@@ -434,8 +449,13 @@ export class LatexDelimiterToggleController {
 
   private showInlinePill(doc: Document, mathEl: HTMLElement, editor: ToggleableEditor): void {
     this.clearHideTimer(doc);
-    this.activeInlineTarget = { doc, mathEl, editor };
     const pill = this.getOrCreateInlinePill(doc);
+    if (this.activeInlineTarget?.doc === doc && this.activeInlineTarget.mathEl === mathEl && !pill.hidden) {
+      this.activeInlineTarget = { doc, mathEl, editor };
+      return;
+    }
+
+    this.activeInlineTarget = { doc, mathEl, editor };
     pill.hidden = false;
 
     const rect = mathEl.getBoundingClientRect();
@@ -445,9 +465,13 @@ export class LatexDelimiterToggleController {
     const viewportWidth = doc.defaultView?.innerWidth ?? 1200;
     const viewportHeight = doc.defaultView?.innerHeight ?? 800;
 
-    const left = Math.max(6, Math.min(rect.right + 4, viewportWidth - pillWidth - 6));
-    const preferredTop = rect.top - 4;
-    const top = Math.max(6, Math.min(preferredTop, viewportHeight - pillHeight - 6));
+    const preferredLeft = rect.right - pillWidth;
+    const left = Math.max(6, Math.min(preferredLeft, viewportWidth - pillWidth - 6));
+    const aboveTop = rect.top - pillHeight - 2;
+    const belowTop = rect.bottom + 2;
+    const top = aboveTop >= 6
+      ? aboveTop
+      : Math.min(belowTop, viewportHeight - pillHeight - 6);
     setFloatingCoords(pill, Math.round(left), Math.round(top));
   }
 
@@ -479,17 +503,34 @@ export class LatexDelimiterToggleController {
     }
   }
 
+  private blurAfterButtonToggle(editor: ToggleableEditor, doc: Document): void {
+    const blurNow = () => {
+      editor.cm?.contentDOM?.blur?.();
+      const activeEl = doc.activeElement as HTMLElement | null;
+      if (activeEl && typeof activeEl.blur === "function" && activeEl.closest(".cm-editor, .cm-content")) {
+        activeEl.blur();
+      }
+    };
+    blurNow();
+    window.requestAnimationFrame(blurNow);
+  }
+
   private toggleFromDomElement(
     editor: ToggleableEditor,
     domEl: HTMLElement,
     expectedKind: MathSpanKind,
+    doc: Document,
   ): boolean {
     const posAtDom = editor.cm?.posAtDOM;
     if (typeof posAtDom === "function") {
       try {
         const offset = posAtDom.call(editor.cm, domEl, 0);
         if (typeof offset === "number" && Number.isFinite(offset)) {
-          return toggleLatexDelimiterAtOffset(editor, offset, expectedKind);
+          const toggled = toggleLatexDelimiterAtOffset(editor, offset, expectedKind, { placeCursorInside: false });
+          if (toggled) {
+            this.blurAfterButtonToggle(editor, doc);
+          }
+          return toggled;
         }
       } catch {
         // Fall through to assistive annotation matching
@@ -503,7 +544,11 @@ export class LatexDelimiterToggleController {
         (span) => span.kind === expectedKind && span.body.trim() === annotationTex,
       );
       if (match) {
-        return toggleLatexDelimiterAtOffset(editor, match.start, expectedKind);
+        const toggled = toggleLatexDelimiterAtOffset(editor, match.start, expectedKind, { placeCursorInside: false });
+        if (toggled) {
+          this.blurAfterButtonToggle(editor, doc);
+        }
+        return toggled;
       }
     }
 
