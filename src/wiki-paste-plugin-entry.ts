@@ -1,7 +1,7 @@
 // @machine:
 // Plugin entry point: loads/normalizes settings, registers clipboard/keyboard listeners, and delegates to feature modules.
 
-import { htmlToMarkdown, MarkdownView, Menu, Platform, Plugin, type View } from "obsidian";
+import { htmlToMarkdown, MarkdownView, Menu, Notice, Platform, Plugin, requestUrl, TFile, type Editor, type View } from "obsidian";
 import { autoExpandCanvasNode, type CanvasAutoExpandNode } from "./auto-expand-canvas/canvas-auto-expand";
 import { handleCanvasMarkdownPaste } from "./auto-expand-canvas/canvas-markdown-escape";
 import { handleCanvasPaste } from "./auto-expand-canvas/canvas-paste";
@@ -11,6 +11,18 @@ import {
   handleCanvasCardClipboardEvent,
   handleCardMarkdownPaste,
 } from "./card-copy-to-markdown/card-copy-to-markdown";
+import {
+  clearPendingCopiedImage,
+  copyParsedImageEmbedToClipboard,
+  copyVaultImageFileToClipboard,
+  findImageEmbedInLine,
+  handleCopiedImagePaste,
+  handleImageSourceCopy,
+  isImageExtension,
+  parseSingleImageEmbed,
+  type CopyImageSourceHost,
+  type ImageFileLike,
+} from "./image-copy/copy-image-source";
 import { handleCommentAutoPairKeydown } from "./editor-actions/comment-auto-pair";
 import { handleMoveSelectedLinesKeydown } from "./editor-actions/move-selected-lines";
 import { handleSelectLineThenAllKeydown } from "./editor-actions/select-line-then-all";
@@ -100,6 +112,28 @@ export default class WikiPastePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "copy-image-source",
+      name: "Copy image under cursor",
+      checkCallback: (checking) => {
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const editor = this.app.workspace.activeEditor?.editor ?? markdownView?.editor ?? null;
+        if (!editor) {
+          return false;
+        }
+        const sourcePath = markdownView?.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
+        const resolved = this.resolveCopyableEditorImage(editor, sourcePath);
+        if (!resolved) {
+          return false;
+        }
+        if (checking) {
+          return true;
+        }
+        this.runImageCopyAction(copyParsedImageEmbedToClipboard(resolved.parsed, sourcePath, document, resolved.host));
+        return true;
+      },
+    });
+
+    this.addCommand({
       id: "submit-issue",
       name: "Submit issue / feedback on GitHub",
       callback: () => this.openIssueReportPage(),
@@ -112,6 +146,7 @@ export default class WikiPastePlugin extends Plugin {
       clearRecentInternalMarkdownCopy(document);
       clearRecentInternalHtmlCopy(document);
       clearPendingCanvasMarkdown(document);
+      clearPendingCopiedImage(document);
       for (const doc of this.attachedDocuments) {
         this.latexToggleController.hideAll(doc);
       }
@@ -121,6 +156,40 @@ export default class WikiPastePlugin extends Plugin {
       if (this.settings.escapeMarkdownSyntax || this.settings.convertLatexOnPaste) {
         handleEditorChange(editor);
       }
+    }));
+
+    this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, info) => {
+      if (!this.settings.copyImageSource) {
+        return;
+      }
+      const sourcePath = info.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
+      const resolved = this.resolveCopyableEditorImage(editor, sourcePath);
+      if (!resolved) {
+        return;
+      }
+      menu.addItem((item) => {
+        item
+          .setTitle("Copy image")
+          .setIcon("image")
+          .onClick(() => {
+            this.runImageCopyAction(copyParsedImageEmbedToClipboard(resolved.parsed, sourcePath, document, resolved.host));
+          });
+      });
+    }));
+
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (!this.settings.copyImageSource || !(file instanceof TFile) || !isImageExtension(file.extension)) {
+        return;
+      }
+      const host = this.createImageCopyHost();
+      menu.addItem((item) => {
+        item
+          .setTitle("Copy image")
+          .setIcon("image")
+          .onClick(() => {
+            this.runImageCopyAction(copyVaultImageFileToClipboard(file, document, host));
+          });
+      });
     }));
   }
 
@@ -139,6 +208,21 @@ export default class WikiPastePlugin extends Plugin {
       if (this.settings.canvasCardCopyToMarkdown) {
         handleCanvasCardClipboardEvent(event, document, this.getCanvasView(event));
       }
+      if (this.settings.copyImageSource) {
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const activeView = markdownView ? undefined : this.getCanvasView(event);
+        const fallbackEditor = this.app.workspace.activeEditor?.editor ?? null;
+        handleImageSourceCopy(
+          event,
+          document,
+          markdownView,
+          activeView,
+          fallbackEditor,
+          this.createImageCopyHost(),
+        );
+      } else {
+        clearPendingCopiedImage(document);
+      }
     }, { capture: true });
 
     this.registerDomEvent(targetDoc, "copy", (event: ClipboardEvent) => {
@@ -148,6 +232,7 @@ export default class WikiPastePlugin extends Plugin {
     });
 
     this.registerDomEvent(targetDoc, "cut", (event: ClipboardEvent) => {
+      clearPendingCopiedImage(document);
       if (this.settings.canvasCardCopyToMarkdown) {
         handleCanvasCardClipboardEvent(event, document, this.getCanvasView(event));
       }
@@ -208,6 +293,16 @@ export default class WikiPastePlugin extends Plugin {
             window.requestAnimationFrame(() => void autoExpandCanvasNode(node as CanvasAutoExpandNode));
           }
         },
+      )) {
+        return;
+      }
+
+      if (this.settings.copyImageSource && handleCopiedImagePaste(
+        event,
+        document,
+        markdownView,
+        activeView,
+        this.app.workspace.activeEditor?.editor ?? null,
       )) {
         return;
       }
@@ -315,7 +410,73 @@ export default class WikiPastePlugin extends Plugin {
         this.latexToggleController.hideAll(doc);
       }
     }
+    if (key === "copyImageSource" && !value) {
+      clearPendingCopiedImage(document);
+    }
     await this.saveData(this.settings);
+  }
+
+  private createImageCopyHost(): CopyImageSourceHost {
+    return {
+      resolveVaultImage: (linkpath, sourcePath) => {
+        const linked = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
+        if (linked && isImageExtension(linked.extension)) {
+          return linked;
+        }
+        const byPath = this.app.vault.getAbstractFileByPath(linkpath);
+        if (byPath instanceof TFile && isImageExtension(byPath.extension)) {
+          return byPath;
+        }
+        return null;
+      },
+      readVaultBinary: async (file: ImageFileLike) => {
+        const abstract = this.app.vault.getAbstractFileByPath(file.path);
+        if (!(abstract instanceof TFile)) {
+          throw new Error(`Image file not found: ${file.path}`);
+        }
+        return await this.app.vault.readBinary(abstract);
+      },
+      fetchRemoteBinary: async (url: string) => {
+        const response = await requestUrl({ url });
+        return response.arrayBuffer;
+      },
+      getSourcePath: (_target, markdownView) => {
+        if (markdownView?.file?.path) {
+          return markdownView.file.path;
+        }
+        return this.app.workspace.getActiveFile()?.path ?? "";
+      },
+      notifyError: (message) => {
+        new Notice(message);
+      },
+    };
+  }
+
+  private resolveCopyableEditorImage(editor: Editor, sourcePath: string) {
+    const cursor = editor.getCursor();
+    const selection = editor.getSelection();
+    const parsed = (selection ? parseSingleImageEmbed(selection) : null)
+      ?? findImageEmbedInLine(editor.getLine(cursor.line), cursor.ch);
+    if (!parsed) {
+      return null;
+    }
+    const host = this.createImageCopyHost();
+    if (!parsed.isRemoteUrl && !host.resolveVaultImage(parsed.linkpath, sourcePath)) {
+      return null;
+    }
+    return { parsed, host };
+  }
+
+  private runImageCopyAction(promise: Promise<boolean>): void {
+    void promise
+      .then((copied) => {
+        if (copied) {
+          new Notice("Image copied to clipboard.");
+        }
+      })
+      .catch(() => {
+        new Notice("Failed to copy image to clipboard.");
+      });
   }
 
   private getCanvasViewForNode(target: Node | null): View | undefined {
@@ -353,6 +514,7 @@ export default class WikiPastePlugin extends Plugin {
     this.attachedDocuments.clear();
     clearRecentInternalHtmlCopy(document);
     clearPendingCanvasMarkdown(document);
+    clearPendingCopiedImage(document);
     closePasteOptionsPopup(document);
   }
 }

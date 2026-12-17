@@ -8,6 +8,7 @@ export interface WikiPasteSettings {
   escapeMarkdownSyntax: boolean;
   convertLatexOnPaste: boolean;
   toggleLatexDelimiterButton: boolean;
+  copyImageSource: boolean;
   autoExpandCanvasCards: boolean;
   canvasCardCopyToMarkdown: boolean;
   splitMarkdownPasteIntoCanvasCards: boolean;
@@ -26,6 +27,7 @@ export const DEFAULT_SETTINGS: WikiPasteSettings = {
   escapeMarkdownSyntax: false,
   convertLatexOnPaste: true,
   toggleLatexDelimiterButton: true,
+  copyImageSource: true,
   autoExpandCanvasCards: true,
   canvasCardCopyToMarkdown: true,
   splitMarkdownPasteIntoCanvasCards: false,
@@ -43,6 +45,7 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
       ?? DEFAULT_SETTINGS.escapeMarkdownSyntax,
     convertLatexOnPaste: saved?.convertLatexOnPaste ?? DEFAULT_SETTINGS.convertLatexOnPaste,
     toggleLatexDelimiterButton: saved?.toggleLatexDelimiterButton ?? DEFAULT_SETTINGS.toggleLatexDelimiterButton,
+    copyImageSource: saved?.copyImageSource ?? DEFAULT_SETTINGS.copyImageSource,
     autoExpandCanvasCards: saved?.autoExpandCanvasCards ?? DEFAULT_SETTINGS.autoExpandCanvasCards,
     canvasCardCopyToMarkdown: saved?.canvasCardCopyToMarkdown ?? DEFAULT_SETTINGS.canvasCardCopyToMarkdown,
     splitMarkdownPasteIntoCanvasCards:
@@ -89,6 +92,11 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "Toggle $ / $$ LaTeX delimiter button",
       "Show a hover button on rendered math in Live Preview (next to </> on $$ blocks and beside inline $...$) to switch between single $ and double $$ rendering.",
       "toggleLatexDelimiterButton",
+    );
+    this.addToggle(
+      "Copy image source instead of filename",
+      "When copying a single image embed or rendered image (Ctrl+C or context menu), write the actual PNG image to the clipboard for screenshot/chat apps while keeping the ![[...]] link for in-Obsidian paste.",
+      "copyImageSource",
     );
     this.addToggle(
       "Auto-expand pasted Canvas cards",

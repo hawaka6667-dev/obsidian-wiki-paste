@@ -14,6 +14,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - Enabled by default (`true`):
   - `convertLatexOnPaste`
   - `toggleLatexDelimiterButton`
+  - `copyImageSource`
   - `autoExpandCanvasCards`
   - `canvasCardCopyToMarkdown`
   - `selectLineBeforeAll`
@@ -48,6 +49,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - `src/shared/issue-report.ts`: builds pre-filled GitHub Issue URLs (`buildIssueUrl`, `openIssueReport`) for Settings & Command Palette (`wiki-paste:submit-issue`).
 - `src/latex-paste/latex-paste.ts`, `src/latex-paste/katex-html-to-latex.ts` & `src/latex-paste/mathml-to-latex.ts`: web math DOM extraction (KaTeX + `.katex-html` fallback, Wikipedia `.mwe-math-element`, MathJax v2/v3 + MathML fallback, Zhihu/Gemini/Notion `data-*`, `<math-renderer>`), `file://` link protection, `\(...\)`/`\[...\]` delimiter conversion, and `$...$`/`$$...$$` span protection.
 - `src/latex-toggle/latex-delimiter-toggle.ts`: toggles inline `$...$` and display `$$...$$` math via Live Preview hover buttons (next to `</>` on `$$` blocks and floating `$$` pill on inline formulas) and Command Palette (`wiki-paste:toggle-latex-delimiters`).
+- `src/image-copy/copy-image-source.ts`: intercepts single image embed / rendered image copies (`Ctrl+C`, `editor-menu`, `file-menu`, `wiki-paste:copy-image-source`) to write PNG pixels onto the OS clipboard for screenshot/chat apps while preserving `![[...]]` links for in-Obsidian paste.
 - `src/auto-expand-canvas/canvas-auto-expand.ts`: `autoExpandCanvasNode` and `getExpandedCanvasSize` using `styles.css` measurement classes.
 - `src/auto-expand-canvas/canvas-paste.ts`: detects new/changed Canvas text cards on paste and waits for mount before sizing.
 - `src/auto-expand-canvas/canvas-markdown-escape.ts`: post-processes pasted Canvas text cards for LaTeX conversion and optional escaping.
