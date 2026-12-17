@@ -203,3 +203,66 @@ test("LatexDelimiterToggleController injects block $ button and shows inline $$ 
     dom.window.close();
   }
 });
+
+test("LatexDelimiterToggleController resolves MathJax v3 inline formulas via .cm-line index when posAtDOM misses widget", () => {
+  const dom = new JSDOM(`
+    <!doctype html>
+    <html>
+      <body>
+        <div class="cm-content">
+          <div class="cm-line" id="line-1">
+            <span class="math math-inline"><mjx-container class="MathJax" id="mjx-1"></mjx-container></span>
+            <span> and </span>
+            <span class="math math-inline"><mjx-container class="MathJax" id="mjx-2"></mjx-container></span>
+          </div>
+        </div>
+      </body>
+    </html>
+  `);
+
+  const doc = dom.window.document;
+  const originalWindow = globalThis.window;
+  globalThis.window = dom.window;
+
+  try {
+    const line1 = doc.querySelector("#line-1");
+    const mjx2 = doc.querySelector("#mjx-2");
+    const initialDoc = "First line\n$a + b$ and $C_n^k = \\frac{n!}{k!(n-k)!}$";
+    const line1Start = initialDoc.indexOf("$a + b$");
+    // Simulate CM6 posAtDOM throwing/missing on inner widget nodes while succeeding on .cm-line
+    const posMap = new Map([
+      [line1, line1Start],
+      [mjx2, Number.NaN],
+    ]);
+    const editor = createMockEditor(initialDoc, 0, posMap, doc.querySelector(".cm-content"));
+
+    const controller = new LatexDelimiterToggleController({
+      isEnabled: () => true,
+      resolveEditorForTarget: () => editor,
+      createButton: (parent, opts) => {
+        const btn = doc.createElement("button");
+        btn.className = opts.cls;
+        btn.textContent = opts.text;
+        btn.title = opts.title;
+        btn.type = "button";
+        parent.appendChild(btn);
+        return btn;
+      },
+    });
+    controller.attachToDocument(doc, (el, type, cb, opts) => el.addEventListener(type, cb, opts));
+
+    mjx2.dispatchEvent(new dom.window.MouseEvent("mouseover", { bubbles: true }));
+    const pill = doc.body.querySelector(".wiki-paste-math-toggle-inline");
+    assert.ok(pill);
+    assert.equal(pill.hidden, false);
+
+    pill.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    assert.equal(
+      editor.getValue(),
+      "First line\n$a + b$ and\n$$\nC_n^k = \\frac{n!}{k!(n-k)!}\n$$",
+    );
+  } finally {
+    globalThis.window = originalWindow;
+    dom.window.close();
+  }
+});

@@ -213,6 +213,12 @@
   box-shadow: 0 2px 8px rgb(0 0 0 / 28%);
 }
 
+.wiki-paste-math-toggle-inline::before {
+  position: absolute;
+  inset: -6px -4px -6px -10px;
+  content: "";
+}
+
 .wiki-paste-math-toggle-inline[hidden] {
   display: none;
 }

@@ -1,6 +1,6 @@
 {
   "name": "wiki-paste",
-  "version": "0.2.31",
+  "version": "0.2.32",
   "scripts": {
     "build": "node .dist/build.mjs",
     "distribute": "pwsh -File .dist/distribute.ps1",
