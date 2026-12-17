@@ -3,6 +3,7 @@
 // Separates stable features from [Hack] legacy/experimental toggles (which default to false).
 
 import { PluginSettingTab, Setting, type App, type Plugin } from "obsidian";
+import type { UpdateCheckResult } from "./shared/update-check";
 
 export interface WikiPasteSettings {
   escapeMarkdownSyntax: boolean;
@@ -60,12 +61,16 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
 
 export interface WikiPastePluginHost extends Plugin {
   settings: WikiPasteSettings;
+  lastUpdateCheck: UpdateCheckResult | null;
   updateSetting<K extends keyof WikiPasteSettings>(key: K, value: WikiPasteSettings[K]): Promise<void>;
+  checkForUpdates(options?: { silent?: boolean }): Promise<UpdateCheckResult>;
   openIssueReportPage(): void;
 }
 
 export class WikiPasteSettingTab extends PluginSettingTab {
   private readonly plugin: WikiPastePluginHost;
+  private isCheckingUpdate = false;
+  private updateError: string | null = null;
 
   constructor(app: App, plugin: WikiPastePluginHost) {
     super(app, plugin);
@@ -82,6 +87,7 @@ export class WikiPasteSettingTab extends PluginSettingTab {
     containerEl.createEl("p", {
       text: `Version ${manifest.version} | Plugin ID: ${manifest.id} | Requires Obsidian ${manifest.minAppVersion}+ | By ${manifest.author}`,
     });
+    this.renderUpdateSetting();
 
     this.addToggle(
       "Convert and preserve pasted LaTeX",
@@ -151,6 +157,57 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       .addButton((button) => button
         .setButtonText("Report issue")
         .onClick(() => this.plugin.openIssueReportPage()));
+  }
+
+  private renderUpdateSetting(): void {
+    const { manifest, lastUpdateCheck } = this.plugin;
+    let desc = `Installed: v${manifest.version}. Check GitHub Releases for a newer version.`;
+    if (this.isCheckingUpdate) {
+      desc = "Checking GitHub Releases for updates...";
+    } else if (this.updateError) {
+      desc = `Update check failed: ${this.updateError}`;
+    } else if (lastUpdateCheck?.status === "update-available") {
+      desc = `Update available: v${lastUpdateCheck.latestVersion} (installed: v${lastUpdateCheck.currentVersion}).`;
+    } else if (lastUpdateCheck?.status === "up-to-date") {
+      desc = `Up to date (v${lastUpdateCheck.currentVersion}).`;
+    }
+
+    const updateSetting = new Setting(this.containerEl)
+      .setName("Updates")
+      .setDesc(desc);
+
+    if (lastUpdateCheck?.status === "update-available" && !this.isCheckingUpdate) {
+      updateSetting.addButton((button) => button
+        .setButtonText("Open in Community Plugins")
+        .setCta()
+        .onClick(() => {
+          window.open(`obsidian://show-plugin?id=${encodeURIComponent(manifest.id)}`);
+        }));
+      updateSetting.addButton((button) => button
+        .setButtonText("View release")
+        .onClick(() => {
+          window.open(lastUpdateCheck.releaseUrl, "_blank", "noopener,noreferrer");
+        }));
+    }
+
+    updateSetting.addButton((button) => {
+      button
+        .setButtonText(this.isCheckingUpdate ? "Checking..." : "Check for updates")
+        .setDisabled(this.isCheckingUpdate)
+        .onClick(async () => {
+          this.isCheckingUpdate = true;
+          this.updateError = null;
+          this.display();
+          try {
+            await this.plugin.checkForUpdates();
+          } catch (error) {
+            this.updateError = error instanceof Error ? error.message : "Network error";
+          } finally {
+            this.isCheckingUpdate = false;
+            this.display();
+          }
+        });
+    });
   }
 
   private addToggle(name: string, desc: string, key: keyof WikiPasteSettings): void {

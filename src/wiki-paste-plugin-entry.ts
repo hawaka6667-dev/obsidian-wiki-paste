@@ -52,9 +52,11 @@ import {
 } from "./settings";
 import { containerContainsTarget, resolveActiveCmEditor } from "./shared/editor-target";
 import { openIssueReport } from "./shared/issue-report";
+import { checkForPluginUpdate, type UpdateCheckResult } from "./shared/update-check";
 
 export default class WikiPastePlugin extends Plugin {
   settings!: WikiPasteSettings;
+  lastUpdateCheck: UpdateCheckResult | null = null;
   private readonly observedDocuments = new WeakSet<Document>();
   private readonly attachedDocuments = new Set<Document>();
   private iframeObserver: MutationObserver | null = null;
@@ -130,6 +132,16 @@ export default class WikiPastePlugin extends Plugin {
         }
         this.runImageCopyAction(copyParsedImageEmbedToClipboard(resolved.parsed, sourcePath, document, resolved.host));
         return true;
+      },
+    });
+
+    this.addCommand({
+      id: "check-for-updates",
+      name: "Check for updates",
+      callback: () => {
+        void this.checkForUpdates().catch(() => {
+          new Notice("Failed to check for Wiki Paste updates.");
+        });
       },
     });
 
@@ -378,6 +390,25 @@ export default class WikiPastePlugin extends Plugin {
       }
     });
     this.iframeObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
+  async checkForUpdates(options: { silent?: boolean } = {}): Promise<UpdateCheckResult> {
+    const result = await checkForPluginUpdate(this.manifest.version, async (url) => {
+      const response = await requestUrl({ url, throw: false });
+      return {
+        status: response.status,
+        json: response.json,
+      };
+    });
+    this.lastUpdateCheck = result;
+    if (!options.silent) {
+      if (result.status === "update-available") {
+        new Notice(`Wiki Paste v${result.latestVersion} is available (current: v${result.currentVersion}).`);
+      } else {
+        new Notice(`Wiki Paste is up to date (v${result.currentVersion}).`);
+      }
+    }
+    return result;
   }
 
   openIssueReportPage(): void {
