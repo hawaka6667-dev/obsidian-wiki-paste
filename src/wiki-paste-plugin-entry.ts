@@ -165,9 +165,7 @@ export default class WikiPastePlugin extends Plugin {
     });
 
     this.registerEvent(this.app.workspace.on("editor-change", (editor) => {
-      if (this.settings.escapeMarkdownSyntax || this.settings.convertLatexOnPaste) {
-        handleEditorChange(editor);
-      }
+      handleEditorChange(editor);
     }));
 
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, info) => {
@@ -337,17 +335,15 @@ export default class WikiPastePlugin extends Plugin {
         return;
       }
 
-      if (this.settings.escapeMarkdownSyntax || this.settings.convertLatexOnPaste) {
-        const pasteOptions = {
-          escapeMarkdownSyntax: this.settings.escapeMarkdownSyntax,
-          convertLatexOnPaste: this.settings.convertLatexOnPaste,
-          htmlToMarkdown,
-        };
-        if (markdownView) {
-          handleEditorPaste(event, markdownView, pasteOptions);
-        } else if (activeView) {
-          handleCanvasMarkdownPaste(event, activeView, pasteOptions);
-        }
+      const pasteOptions = {
+        escapeMarkdownSyntax: this.settings.escapeMarkdownSyntax,
+        convertLatexOnPaste: this.settings.convertLatexOnPaste,
+        htmlToMarkdown,
+      };
+      if (markdownView) {
+        handleEditorPaste(event, markdownView, pasteOptions);
+      } else if (activeView) {
+        handleCanvasMarkdownPaste(event, activeView, pasteOptions);
       }
 
       if (this.settings.autoExpandCanvasCards && activeView) {

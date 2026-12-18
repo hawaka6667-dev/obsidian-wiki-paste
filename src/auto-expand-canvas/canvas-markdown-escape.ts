@@ -5,7 +5,11 @@ import {
   consumeRecentInternalMarkdownCopy,
   type EditorPasteOptions,
 } from "../escape-markdown-syntax/md-editor-paste-handler";
-import { escapeMarkdownSyntax, escapeObsidianSyntax } from "../escape-markdown-syntax/md-syntax-escaping";
+import {
+  escapeMarkdownLinkLabelBrackets,
+  escapeMarkdownSyntax,
+  escapeObsidianSyntax,
+} from "../escape-markdown-syntax/md-syntax-escaping";
 import { convertLatexDelimiters, convertWebHtmlWithLatex } from "../latex-paste/latex-paste";
 import { isCanvasView } from "../shared/editor-target";
 
@@ -41,9 +45,6 @@ export function handleCanvasMarkdownPaste(
 
   const shouldEscape = options.escapeMarkdownSyntax ?? true;
   const shouldConvertLatex = options.convertLatexOnPaste ?? false;
-  if (!shouldEscape && !shouldConvertLatex) {
-    return false;
-  }
 
   const clipboard = event.clipboardData;
   const clipboardText = clipboard?.getData("text/plain");
@@ -92,6 +93,8 @@ export function handleCanvasMarkdownPaste(
         nextText = clipboardHtml
           ? escapeObsidianSyntax(nextText, { preserveLatex: shouldConvertLatex })
           : escapeMarkdownSyntax(nextText, { preserveLatex: shouldConvertLatex });
+      } else if (clipboardHtml) {
+        nextText = escapeMarkdownLinkLabelBrackets(nextText, { preserveLatex: shouldConvertLatex });
       }
 
       if (nextText !== data.text) {

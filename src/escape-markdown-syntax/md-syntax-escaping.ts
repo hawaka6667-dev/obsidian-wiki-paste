@@ -211,9 +211,22 @@ function findMarkdownLinkEnd(line: string, openingParenthesis: number, codeRange
   return -1;
 }
 
-function collectMarkdownLinks(line: string, codeRanges: Array<{ start: number; end: number }>): { labels: LinkLabelRange[]; links: MarkdownLinkRange[] } {
+function isValidMarkdownLinkTarget(rawTarget: string): boolean {
+  const trimmed = rawTarget.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return /^(?:<[^>\r\n]+>|[^\s\r\n]+)(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'))?$/.test(trimmed);
+}
+
+function collectMarkdownLinks(line: string, codeRanges: Array<{ start: number; end: number }>): {
+  labels: LinkLabelRange[];
+  links: MarkdownLinkRange[];
+  validTargetLabels: LinkLabelRange[];
+} {
   const labels: LinkLabelRange[] = [];
   const links: MarkdownLinkRange[] = [];
+  const validTargetLabels: LinkLabelRange[] = [];
 
   for (let start = 0; start < line.length; start += 1) {
     if (line[start] !== "[" || isEscapedByBackslash(line, start) || isInsideRange(start, codeRanges)) {
@@ -232,10 +245,14 @@ function collectMarkdownLinks(line: string, codeRanges: Array<{ start: number; e
         depth -= 1;
         if (depth === 0) {
           if (line[index + 1] === "(") {
-            labels.push({ start: start + 1, end: index });
+            const labelRange = { start: start + 1, end: index };
+            labels.push(labelRange);
             const linkEnd = findMarkdownLinkEnd(line, index + 1, codeRanges);
             if (linkEnd !== -1) {
               links.push({ start, end: linkEnd });
+              if (isValidMarkdownLinkTarget(line.slice(index + 2, linkEnd - 1))) {
+                validTargetLabels.push(labelRange);
+              }
             }
           }
           start = index;
@@ -245,7 +262,7 @@ function collectMarkdownLinks(line: string, codeRanges: Array<{ start: number; e
     }
   }
 
-  return { labels, links };
+  return { labels, links, validTargetLabels };
 }
 
 function collectUnmatchedOpeningBrackets(
@@ -273,6 +290,23 @@ function collectUnmatchedOpeningBrackets(
   openings.forEach(mark);
 }
 
+function markLinkLabelBrackets(
+  line: string,
+  labels: LinkLabelRange[],
+  codeRanges: Array<{ start: number; end: number }>,
+  mark: EscapeMarker,
+): void {
+  for (const label of labels) {
+    for (let index = label.start; index < label.end; index += 1) {
+      if ((line[index] === "[" || line[index] === "]")
+        && !isEscapedByBackslash(line, index)
+        && !isInsideRange(index, codeRanges)) {
+        mark(index);
+      }
+    }
+  }
+}
+
 function collectLinkLabelSyntax(
   line: string,
   labels: LinkLabelRange[],
@@ -281,15 +315,10 @@ function collectLinkLabelSyntax(
   isTableCell = false,
 ): Set<number> {
   const doubleBackslashCandidates = new Set<number>();
+  markLinkLabelBrackets(line, labels, codeRanges, mark);
 
   for (const label of labels) {
     for (let index = label.start; index < label.end; index += 1) {
-      if ((line[index] === "[" || line[index] === "]")
-        && !isEscapedByBackslash(line, index)
-        && !isInsideRange(index, codeRanges)) {
-        mark(index);
-      }
-
       if (line[index] !== "\\" || isInsideRange(index, codeRanges)) {
         continue;
       }
@@ -417,7 +446,36 @@ function escapeMarkdownTableLine(line: string): string {
   return output + escapeObsidianLine(line.slice(cellStart), true);
 }
 
-export function escapeObsidianSyntax(text: string, options: SyntaxEscapeOptions = {}): string {
+function escapeLinkBracketsInLine(content: string): string {
+  const syntaxContent = getSyntaxContent(content);
+  if (syntaxContent.indentationLength > 0) {
+    return content;
+  }
+
+  const escapeCandidates = new Set<number>();
+  const codeRanges = collectInlineCodeRanges(syntaxContent.content);
+  const { validTargetLabels } = collectMarkdownLinks(syntaxContent.content, codeRanges);
+  if (validTargetLabels.length === 0) {
+    return content;
+  }
+
+  markLinkLabelBrackets(syntaxContent.content, validTargetLabels, codeRanges, (offset) => {
+    if (!isInsideRange(offset, codeRanges) && !isEscapedByBackslash(syntaxContent.content, offset)) {
+      escapeCandidates.add(offset);
+    }
+  });
+  if (escapeCandidates.size === 0) {
+    return content;
+  }
+
+  return optimizeMarkdownEscapes(content, escapeCandidates, 0, true);
+}
+
+function transformNonCodeMarkdownLines(
+  text: string,
+  options: SyntaxEscapeOptions,
+  transformLine: (content: string, lineIndex: number, markdownTableLines: Set<number>) => string,
+): string {
   const latexProtection = options.preserveLatex ? protectLatexSpans(text) : null;
   const sourceText = latexProtection ? latexProtection.text : text;
   const lines = sourceText.match(/[^\n]*\n|[^\n]+$/g) ?? [];
@@ -425,7 +483,7 @@ export function escapeObsidianSyntax(text: string, options: SyntaxEscapeOptions 
   const markdownTableLines = findMarkdownTableLines(contentLines);
   let activeFence: { marker: string; length: number } | undefined;
 
-  const escaped = lines.map((line, index) => {
+  const transformed = lines.map((line, index) => {
     const lineEnding = line.endsWith("\r\n") ? "\r\n" : line.endsWith("\n") ? "\n" : "";
     const content = line.slice(0, line.length - lineEnding.length);
 
@@ -443,18 +501,32 @@ export function escapeObsidianSyntax(text: string, options: SyntaxEscapeOptions 
       return line;
     }
 
+    return `${transformLine(content, index, markdownTableLines)}${lineEnding}`;
+  }).join("");
+
+  return latexProtection ? latexProtection.restore(transformed) : transformed;
+}
+
+/** Escapes unescaped [ and ] inside Markdown link labels (e.g. [[15]](url) -> [\[15\]](url)). */
+export function escapeMarkdownLinkLabelBrackets(text: string, options: SyntaxEscapeOptions = {}): string {
+  if (!text.includes("](")) {
+    return text;
+  }
+  return transformNonCodeMarkdownLines(text, options, (content) => escapeLinkBracketsInLine(content));
+}
+
+export function escapeObsidianSyntax(text: string, options: SyntaxEscapeOptions = {}): string {
+  return transformNonCodeMarkdownLines(text, options, (content, index, markdownTableLines) => {
     if (markdownTableLines.has(index)) {
-      return `${escapeMarkdownTableLine(content)}${lineEnding}`;
+      return escapeMarkdownTableLine(content);
     }
 
     if (getSyntaxContent(content).indentationLength > 0) {
-      return line;
+      return content;
     }
 
-    return `${escapeObsidianLine(content)}${lineEnding}`;
-  }).join("");
-
-  return latexProtection ? latexProtection.restore(escaped) : escaped;
+    return escapeObsidianLine(content);
+  });
 }
 
 function collectSyntaxEscapes(line: string): Set<number> {

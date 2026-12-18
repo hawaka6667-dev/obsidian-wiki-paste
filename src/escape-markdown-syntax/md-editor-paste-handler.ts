@@ -4,7 +4,11 @@
 // Converts web/AI LaTeX formulas, snapshots native rich pastes, and applies optional syntax escaping.
 import type { Editor, MarkdownView } from "obsidian";
 import { convertLatexDelimiters, convertWebHtmlWithLatex } from "../latex-paste/latex-paste";
-import { escapeMarkdownSyntax, escapeObsidianSyntax } from "./md-syntax-escaping";
+import {
+  escapeMarkdownLinkLabelBrackets,
+  escapeMarkdownSyntax,
+  escapeObsidianSyntax,
+} from "./md-syntax-escaping";
 
 export interface EditorPasteOptions {
   escapeMarkdownSyntax?: boolean;
@@ -78,9 +82,6 @@ export function handleEditorPaste(
 
   const shouldEscape = options.escapeMarkdownSyntax ?? true;
   const shouldConvertLatex = options.convertLatexOnPaste ?? false;
-  if (!shouldEscape && !shouldConvertLatex) {
-    return false;
-  }
 
   const clipboardData = event.clipboardData;
   const clipboardText = clipboardData?.getData("text/plain");
@@ -101,7 +102,7 @@ export function handleEditorPaste(
       if (converted.hasMath || converted.hasLinks) {
         const finalMarkdown = shouldEscape
           ? escapeObsidianSyntax(converted.markdown, { preserveLatex: shouldConvertLatex })
-          : converted.markdown;
+          : escapeMarkdownLinkLabelBrackets(converted.markdown, { preserveLatex: shouldConvertLatex });
         event.preventDefault();
         event.stopPropagation();
         view.editor.replaceSelection(finalMarkdown);
@@ -118,11 +119,16 @@ export function handleEditorPaste(
       convertLatexOnPaste: shouldConvertLatex,
     };
     pendingHtmlPastes.set(editor, pendingPaste);
-    window.setTimeout(() => {
+    const hostWindow = view.containerEl.ownerDocument.defaultView ?? window;
+    hostWindow.setTimeout(() => {
       if (pendingHtmlPastes.get(editor) === pendingPaste) {
         pendingHtmlPastes.delete(editor);
       }
     }, 0);
+    return false;
+  }
+
+  if (!shouldEscape && !shouldConvertLatex) {
     return false;
   }
 
@@ -169,9 +175,9 @@ export function handleEditorChange(editor: Editor): boolean {
 
   const insertedText = currentValue.slice(changeStart, insertedEnd);
   let convertedText = pendingPaste.convertLatexOnPaste ? convertLatexDelimiters(insertedText) : insertedText;
-  if (pendingPaste.escapeMarkdownSyntax) {
-    convertedText = escapeObsidianSyntax(convertedText, { preserveLatex: pendingPaste.convertLatexOnPaste });
-  }
+  convertedText = pendingPaste.escapeMarkdownSyntax
+    ? escapeObsidianSyntax(convertedText, { preserveLatex: pendingPaste.convertLatexOnPaste })
+    : escapeMarkdownLinkLabelBrackets(convertedText, { preserveLatex: pendingPaste.convertLatexOnPaste });
   if (convertedText === insertedText) {
     return false;
   }

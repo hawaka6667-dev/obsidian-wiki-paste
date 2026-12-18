@@ -3,7 +3,11 @@
 // Preserves fenced code blocks and $$...$$ display math blocks as atomic cards and skips in-card editing pastes.
 
 import { consumeRecentInternalMarkdownCopy, type EditorPasteOptions } from "../escape-markdown-syntax/md-editor-paste-handler";
-import { escapeMarkdownSyntax, escapeObsidianSyntax } from "../escape-markdown-syntax/md-syntax-escaping";
+import {
+  escapeMarkdownLinkLabelBrackets,
+  escapeMarkdownSyntax,
+  escapeObsidianSyntax,
+} from "../escape-markdown-syntax/md-syntax-escaping";
 import { convertLatexDelimiters, convertWebHtmlWithLatex } from "../latex-paste/latex-paste";
 import { isCanvasView, type CanvasNodeLike } from "../shared/editor-target";
 import { autoExpandCanvasNode, type CanvasAutoExpandNode } from "./canvas-auto-expand";
@@ -96,7 +100,7 @@ function resolvePastedMarkdown(
     if (converted.hasMath || converted.hasLinks) {
       return shouldEscape
         ? escapeObsidianSyntax(converted.markdown, { preserveLatex: shouldConvertLatex })
-        : converted.markdown;
+        : escapeMarkdownLinkLabelBrackets(converted.markdown, { preserveLatex: shouldConvertLatex });
     }
 
     const Parser = doc.defaultView?.DOMParser ?? window.DOMParser;
@@ -106,7 +110,7 @@ function resolvePastedMarkdown(
       const withLatex = shouldConvertLatex ? convertLatexDelimiters(rawMarkdown) : rawMarkdown;
       return shouldEscape
         ? escapeObsidianSyntax(withLatex, { preserveLatex: shouldConvertLatex })
-        : withLatex;
+        : escapeMarkdownLinkLabelBrackets(withLatex, { preserveLatex: shouldConvertLatex });
     }
   }
 
