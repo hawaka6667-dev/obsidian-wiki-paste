@@ -24,6 +24,11 @@ interface ExtractedLink {
   uri: string;
 }
 
+interface ExtractedCitation {
+  token: string;
+  html: string;
+}
+
 interface TextSegment {
   type: "code" | "text";
   value: string;
@@ -925,6 +930,69 @@ function restoreFileLinkPlaceholders(markdown: string, extracted: ExtractedLink[
   return result;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isCitationSuperscriptElement(sup: Element): boolean {
+  if (sup.classList.contains("reference") || (sup.getAttribute("id") ?? "").startsWith("cite_ref-")) {
+    return true;
+  }
+  const link = sup.querySelector("a[href]");
+  if (!link) {
+    return false;
+  }
+  const supText = (sup.textContent ?? "").replace(/\s+/g, " ").trim();
+  const linkText = (link.textContent ?? "").replace(/\s+/g, " ").trim();
+  return /^\[[^\]\r\n]{1,32}\]$/.test(supText) && supText === linkText;
+}
+
+function extractCitationSuperscriptsFromDom(doc: Document, root: Element): ExtractedCitation[] {
+  const nextToken = createTokenGenerator(root.innerHTML);
+  const extracted: ExtractedCitation[] = [];
+
+  for (const sup of Array.from(root.querySelectorAll("sup"))) {
+    if (!sup.isConnected || isInsideCodeElement(sup) || !isCitationSuperscriptElement(sup)) {
+      continue;
+    }
+
+    const label = (sup.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!label) {
+      continue;
+    }
+
+    const href = (sup.querySelector("a[href]")?.getAttribute("href") ?? "").trim();
+    const html = /^https?:\/\//i.test(href)
+      ? `<sup><a href="${escapeHtmlAttr(href)}">${escapeHtmlText(label)}</a></sup>`
+      : `<sup>${escapeHtmlText(label)}</sup>`;
+
+    const token = nextToken("WIKIPASTECITE");
+    extracted.push({ token, html });
+    sup.replaceWith(doc.createTextNode(token));
+  }
+
+  return extracted;
+}
+
+function restoreCitationPlaceholders(markdown: string, extracted: ExtractedCitation[]): string {
+  let result = markdown;
+  for (const item of extracted) {
+    result = result.split(item.token).join(item.html);
+  }
+  return result;
+}
+
 function mergeAdjacentKatexPlaceholders(markdown: string, extracted: ExtractedMath[]): ExtractedMath[] {
   const byToken = new Map(extracted.map((item) => [item.token, item]));
   const merged: ExtractedMath[] = [];
@@ -1018,27 +1086,30 @@ export function convertWebHtmlWithLatex(
   doc: Document,
   htmlToMarkdown: (element: HTMLElement) => string,
   options: { convertLatex?: boolean } = {},
-): { markdown: string; hasMath: boolean; hasLinks: boolean } {
+): { markdown: string; hasMath: boolean; hasLinks: boolean; hasCitations: boolean } {
   const Parser = doc.defaultView?.DOMParser ?? window.DOMParser;
   if (!Parser || !html) {
-    return { markdown: "", hasMath: false, hasLinks: false };
+    return { markdown: "", hasMath: false, hasLinks: false, hasCitations: false };
   }
 
   const convertLatex = options.convertLatex ?? true;
   const parsed = new Parser().parseFromString(html, "text/html");
   const extractedMath = convertLatex ? extractMathNodesFromDom(parsed, parsed.body) : [];
+  const extractedCitations = extractCitationSuperscriptsFromDom(parsed, parsed.body);
   const extractedLinks = extractFileLinksFromDom(parsed, parsed.body);
-  if (extractedMath.length === 0 && extractedLinks.length === 0) {
-    return { markdown: "", hasMath: false, hasLinks: false };
+  if (extractedMath.length === 0 && extractedLinks.length === 0 && extractedCitations.length === 0) {
+    return { markdown: "", hasMath: false, hasLinks: false, hasCitations: false };
   }
 
   const rawMarkdown = htmlToMarkdown(parsed.body);
   const convertedDelimiters = convertLatex ? convertLatexDelimiters(rawMarkdown) : rawMarkdown;
   const restoredMath = restoreMathPlaceholders(convertedDelimiters, extractedMath);
-  const restored = restoreFileLinkPlaceholders(restoredMath, extractedLinks);
+  const restoredLinks = restoreFileLinkPlaceholders(restoredMath, extractedLinks);
+  const restored = restoreCitationPlaceholders(restoredLinks, extractedCitations);
   return {
     markdown: restored,
     hasMath: extractedMath.length > 0,
     hasLinks: extractedLinks.length > 0,
+    hasCitations: extractedCitations.length > 0,
   };
 }

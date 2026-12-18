@@ -256,3 +256,49 @@ test("preserves file:// and Antigravity file links before htmlToMarkdown strips 
 
   dom.window.close();
 });
+
+test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></sup> while ignoring math <sup>", () => {
+  const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
+  const containerEl = dom.window.document.querySelector(".view");
+  const editorContent = containerEl.querySelector(".cm-content");
+  const replacements = [];
+  const editor = {
+    getSelection: () => "",
+    replaceSelection: (text) => replacements.push(text),
+    getValue: () => "",
+  };
+  const view = { containerEl, editor };
+  const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  const wikiPasteEvent = createEvent(editorContent, {
+    "text/plain": "宇宙學常數。[15]宇宙膨脹",
+    "text/html": '<p>宇宙學常數。<sup id="cite_ref-15" class="reference"><a href="https://zh.wikipedia.org/w/index.php?title=Foo#cite_note-15"><span class="cite-bracket">[</span>15<span class="cite-bracket">]</span></a></sup>宇宙膨脹</p>',
+  });
+
+  assert.equal(
+    handleEditorPaste(wikiPasteEvent, view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      htmlToMarkdown: mockHtmlToMarkdown,
+    }),
+    true,
+  );
+  assert.equal(
+    replacements[0],
+    '宇宙學常數。<sup><a href="https://zh.wikipedia.org/w/index.php?title=Foo#cite_note-15">[15]</a></sup>宇宙膨脹',
+  );
+
+  // Relative #cite_note fallback omits dead relative anchor; regular 10<sup>6</sup> is untouched
+  const relativeCite = convertWebHtmlWithLatex(
+    '<p>Ref<sup class="reference"><a href="#cite_note-2">[2]</a></sup></p>',
+    dom.window.document,
+    mockHtmlToMarkdown,
+  );
+  assert.equal(relativeCite.hasCitations, true);
+  assert.equal(relativeCite.markdown, "Ref<sup>[2]</sup>");
+
+  const mathSup = convertWebHtmlWithLatex("<p>10<sup>6</sup></p>", dom.window.document, mockHtmlToMarkdown);
+  assert.equal(mathSup.hasCitations, false);
+
+  dom.window.close();
+});

@@ -99,7 +99,7 @@ export function handleEditorPaste(
         options.htmlToMarkdown,
         { convertLatex: shouldConvertLatex },
       );
-      if (converted.hasMath || converted.hasLinks) {
+      if (converted.hasMath || converted.hasLinks || converted.hasCitations) {
         const finalMarkdown = shouldEscape
           ? escapeObsidianSyntax(converted.markdown, { preserveLatex: shouldConvertLatex })
           : escapeMarkdownLinkLabelBrackets(converted.markdown, { preserveLatex: shouldConvertLatex });

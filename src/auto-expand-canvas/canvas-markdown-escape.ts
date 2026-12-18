@@ -83,7 +83,7 @@ export function handleCanvasMarkdownPaste(
       }
 
       let nextText = data.text;
-      if (htmlMathResult?.hasMath || htmlMathResult?.hasLinks) {
+      if (htmlMathResult?.hasMath || htmlMathResult?.hasLinks || htmlMathResult?.hasCitations) {
         nextText = previousText ? replaceInsertedTextDiff(previousText, data.text, htmlMathResult.markdown) : htmlMathResult.markdown;
       } else if (shouldConvertLatex) {
         nextText = convertLatexDelimiters(nextText);
