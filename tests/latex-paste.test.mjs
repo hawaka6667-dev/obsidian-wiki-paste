@@ -222,10 +222,15 @@ test("preserves file:// and Antigravity file links before htmlToMarkdown strips 
   const containerEl = dom.window.document.querySelector(".view");
   const editorContent = containerEl.querySelector(".cm-content");
   const replacements = [];
+  let blurCount = 0;
+  editorContent.blur = () => {
+    blurCount += 1;
+  };
   const editor = {
     getSelection: () => "",
     replaceSelection: (text) => replacements.push(text),
     getValue: () => "",
+    cm: { contentDOM: editorContent },
   };
   const view = { containerEl, editor };
   // Simulate Obsidian htmlToMarkdown stripping file:// hrefs and rendering link text only
@@ -262,10 +267,15 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
   const containerEl = dom.window.document.querySelector(".view");
   const editorContent = containerEl.querySelector(".cm-content");
   const replacements = [];
+  let blurCount = 0;
+  editorContent.blur = () => {
+    blurCount += 1;
+  };
   const editor = {
     getSelection: () => "",
     replaceSelection: (text) => replacements.push(text),
     getValue: () => "",
+    cm: { contentDOM: editorContent },
   };
   const view = { containerEl, editor };
   const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -287,6 +297,7 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
     replacements[0],
     '宇宙學常數。<sup><a href="https://zh.wikipedia.org/w/index.php?title=Foo#cite_note-15">[15]</a></sup>宇宙膨脹',
   );
+  assert.equal(blurCount, 1);
 
   // Relative #cite_note fallback omits dead relative anchor; regular 10<sup>6</sup> is untouched
   const relativeCite = convertWebHtmlWithLatex(

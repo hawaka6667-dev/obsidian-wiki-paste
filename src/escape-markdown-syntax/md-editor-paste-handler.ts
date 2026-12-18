@@ -69,6 +69,23 @@ export function consumeRecentInternalMarkdownCopy(document: Document, clipboardT
   return clipboardText === recentCopy.text;
 }
 
+function blurEditorAfterHtmlPaste(view: MarkdownView): void {
+  const editorWithCm = view.editor as Editor & { cm?: { contentDOM?: HTMLElement } };
+  const doc = view.containerEl.ownerDocument;
+  const blurNow = () => {
+    editorWithCm.cm?.contentDOM?.blur?.();
+    const activeEl = doc.activeElement as HTMLElement | null;
+    if (activeEl && typeof activeEl.blur === "function" && activeEl.closest(".cm-editor, .cm-content")) {
+      activeEl.blur();
+    }
+  };
+  blurNow();
+  const raf = doc.defaultView?.requestAnimationFrame;
+  if (typeof raf === "function") {
+    raf(blurNow);
+  }
+}
+
 export function handleEditorPaste(
   event: ClipboardEvent,
   view: MarkdownView,
@@ -106,6 +123,10 @@ export function handleEditorPaste(
         event.preventDefault();
         event.stopPropagation();
         view.editor.replaceSelection(finalMarkdown);
+        const lastLine = finalMarkdown.split(/\r?\n/).pop() ?? "";
+        if (converted.hasCitations && /<sup\b/i.test(lastLine)) {
+          blurEditorAfterHtmlPaste(view);
+        }
         return true;
       }
     }
