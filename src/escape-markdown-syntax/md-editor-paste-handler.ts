@@ -69,10 +69,35 @@ export function consumeRecentInternalMarkdownCopy(document: Document, clipboardT
   return clipboardText === recentCopy.text;
 }
 
+function shouldBlurAfterPaste(
+  markdown: string,
+  meta: { hasMath?: boolean; hasCitations?: boolean; hasLinks?: boolean },
+): boolean {
+  const lastNonEmptyLine = markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .pop() ?? "";
+  if (!lastNonEmptyLine) {
+    return false;
+  }
+  if (meta.hasMath && /\$$/.test(lastNonEmptyLine)) {
+    return true;
+  }
+  if (meta.hasCitations && /<sup\b/i.test(lastNonEmptyLine)) {
+    return true;
+  }
+  if (meta.hasLinks && /\]\([^)\r\n]+\)$/.test(lastNonEmptyLine)) {
+    return true;
+  }
+  return false;
+}
+
 function blurEditorAfterHtmlPaste(view: MarkdownView): void {
-  const editorWithCm = view.editor as Editor & { cm?: { contentDOM?: HTMLElement } };
+  const editorWithCm = view.editor as Editor & { blur?: () => void; cm?: { contentDOM?: HTMLElement } };
   const doc = view.containerEl.ownerDocument;
   const blurNow = () => {
+    editorWithCm.blur?.();
     editorWithCm.cm?.contentDOM?.blur?.();
     const activeEl = doc.activeElement as HTMLElement | null;
     if (activeEl && typeof activeEl.blur === "function" && activeEl.closest(".cm-editor, .cm-content")) {
@@ -80,9 +105,14 @@ function blurEditorAfterHtmlPaste(view: MarkdownView): void {
     }
   };
   blurNow();
-  const raf = doc.defaultView?.requestAnimationFrame;
-  if (typeof raf === "function") {
-    raf(blurNow);
+  const hostWindow = doc.defaultView;
+  if (hostWindow) {
+    if (typeof hostWindow.requestAnimationFrame === "function") {
+      hostWindow.requestAnimationFrame(blurNow);
+    }
+    if (typeof hostWindow.setTimeout === "function") {
+      hostWindow.setTimeout(blurNow, 0);
+    }
   }
 }
 
@@ -123,8 +153,7 @@ export function handleEditorPaste(
         event.preventDefault();
         event.stopPropagation();
         view.editor.replaceSelection(finalMarkdown);
-        const lastLine = finalMarkdown.split(/\r?\n/).pop() ?? "";
-        if (converted.hasCitations && /<sup\b/i.test(lastLine)) {
+        if (shouldBlurAfterPaste(finalMarkdown, converted)) {
           blurEditorAfterHtmlPaste(view);
         }
         return true;
@@ -169,6 +198,9 @@ export function handleEditorPaste(
   event.preventDefault();
   event.stopPropagation();
   view.editor.replaceSelection(convertedText);
+  if (shouldConvertLatex && shouldBlurAfterPaste(convertedText, { hasMath: true })) {
+    blurEditorAfterHtmlPaste(view);
+  }
   return true;
 }
 

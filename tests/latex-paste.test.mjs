@@ -313,3 +313,59 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
 
   dom.window.close();
 });
+
+test("blurs editor after trailing math HTML or plain-text LaTeX paste but keeps focus for trailing prose", () => {
+  const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
+  const containerEl = dom.window.document.querySelector(".view");
+  const editorContent = containerEl.querySelector(".cm-content");
+  const replacements = [];
+  let blurCount = 0;
+  editorContent.blur = () => {
+    blurCount += 1;
+  };
+  const editor = {
+    getSelection: () => "",
+    replaceSelection: (text) => replacements.push(text),
+    getValue: () => "",
+    cm: { contentDOM: editorContent },
+  };
+  const view = { containerEl, editor };
+  const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  // Trailing prose after math -> should NOT blur
+  const proseEvent = createEvent(editorContent, {
+    "text/plain": "See \\(x^2\\) in prose.",
+  });
+  assert.equal(
+    handleEditorPaste(proseEvent, view, { escapeMarkdownSyntax: false, convertLatexOnPaste: true }),
+    true,
+  );
+  assert.equal(blurCount, 0);
+
+  // Trailing KaTeX HTML math (with trailing newline) -> MUST blur
+  const trailingMathHtml = createEvent(editorContent, {
+    "text/plain": "sum",
+    "text/html": '<p>4. 验算公式：<span class="katex"><annotation encoding="application/x-tex">\\sum \\lambda_i = \\det(A)</annotation></span></p>',
+  });
+  assert.equal(
+    handleEditorPaste(trailingMathHtml, view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      htmlToMarkdown: (el) => `${mockHtmlToMarkdown(el)}\n`,
+    }),
+    true,
+  );
+  assert.equal(blurCount, 1);
+
+  // Trailing plain-text AI chat \(...\) -> MUST blur
+  const trailingPlainMath = createEvent(editorContent, {
+    "text/plain": "Result: \\(a + b = c\\)",
+  });
+  assert.equal(
+    handleEditorPaste(trailingPlainMath, view, { escapeMarkdownSyntax: false, convertLatexOnPaste: true }),
+    true,
+  );
+  assert.equal(blurCount, 2);
+
+  dom.window.close();
+});
