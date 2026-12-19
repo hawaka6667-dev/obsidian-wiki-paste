@@ -69,10 +69,13 @@ export function consumeRecentInternalMarkdownCopy(document: Document, clipboardT
   return clipboardText === recentCopy.text;
 }
 
-function shouldBlurAfterPaste(
+function shouldMoveCursorAfterPaste(
   markdown: string,
   meta: { hasMath?: boolean; hasCitations?: boolean; hasLinks?: boolean },
 ): boolean {
+  if (/\r?\n$/.test(markdown)) {
+    return false;
+  }
   const lastNonEmptyLine = markdown
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -93,26 +96,27 @@ function shouldBlurAfterPaste(
   return false;
 }
 
-function blurEditorAfterHtmlPaste(view: MarkdownView): void {
-  const editorWithCm = view.editor as Editor & { blur?: () => void; cm?: { contentDOM?: HTMLElement } };
-  const doc = view.containerEl.ownerDocument;
-  const blurNow = () => {
-    editorWithCm.blur?.();
-    editorWithCm.cm?.contentDOM?.blur?.();
-    const activeEl = doc.activeElement as HTMLElement | null;
-    if (activeEl && typeof activeEl.blur === "function" && activeEl.closest(".cm-editor, .cm-content")) {
-      activeEl.blur();
-    }
-  };
-  blurNow();
-  const hostWindow = doc.defaultView;
-  if (hostWindow) {
-    if (typeof hostWindow.requestAnimationFrame === "function") {
-      hostWindow.requestAnimationFrame(blurNow);
-    }
-    if (typeof hostWindow.setTimeout === "function") {
-      hostWindow.setTimeout(blurNow, 0);
-    }
+function moveCursorToNextLineAfterPaste(view: MarkdownView): void {
+  const editor = view.editor;
+  if (
+    typeof editor.getCursor !== "function"
+    || typeof editor.lineCount !== "function"
+    || typeof editor.setCursor !== "function"
+  ) {
+    return;
+  }
+
+  const cursor = editor.getCursor("to");
+  const nextLine = cursor.line + 1;
+  if (nextLine < editor.lineCount()) {
+    editor.setCursor({ line: nextLine, ch: 0 });
+    return;
+  }
+
+  if (typeof editor.getLine === "function" && typeof editor.replaceRange === "function") {
+    const lineText = editor.getLine(cursor.line);
+    editor.replaceRange("\n", { line: cursor.line, ch: lineText.length });
+    editor.setCursor({ line: nextLine, ch: 0 });
   }
 }
 
@@ -153,8 +157,8 @@ export function handleEditorPaste(
         event.preventDefault();
         event.stopPropagation();
         view.editor.replaceSelection(finalMarkdown);
-        if (shouldBlurAfterPaste(finalMarkdown, converted)) {
-          blurEditorAfterHtmlPaste(view);
+        if (shouldMoveCursorAfterPaste(finalMarkdown, converted)) {
+          moveCursorToNextLineAfterPaste(view);
         }
         return true;
       }
@@ -198,8 +202,8 @@ export function handleEditorPaste(
   event.preventDefault();
   event.stopPropagation();
   view.editor.replaceSelection(convertedText);
-  if (shouldConvertLatex && shouldBlurAfterPaste(convertedText, { hasMath: true })) {
-    blurEditorAfterHtmlPaste(view);
+  if (shouldConvertLatex && shouldMoveCursorAfterPaste(convertedText, { hasMath: true })) {
+    moveCursorToNextLineAfterPaste(view);
   }
   return true;
 }
