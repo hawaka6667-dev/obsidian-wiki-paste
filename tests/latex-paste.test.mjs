@@ -267,29 +267,15 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
   const containerEl = dom.window.document.querySelector(".view");
   const editorContent = containerEl.querySelector(".cm-content");
   const replacements = [];
-  let docText = "";
-  let cursor = { line: 0, ch: 0 };
-  const updateCursorAfterInsert = (text) => {
-    docText = text;
-    const lines = docText.split("\n");
-    cursor = { line: lines.length - 1, ch: lines[lines.length - 1].length };
+  let blurCount = 0;
+  editorContent.blur = () => {
+    blurCount += 1;
   };
   const editor = {
     getSelection: () => "",
-    replaceSelection: (text) => {
-      replacements.push(text);
-      updateCursorAfterInsert(text);
-    },
-    getValue: () => docText,
-    getCursor: () => cursor,
-    lineCount: () => docText.split("\n").length,
-    getLine: (line) => docText.split("\n")[line] ?? "",
-    replaceRange: (text) => {
-      docText = `${docText}${text}`;
-    },
-    setCursor: (pos) => {
-      cursor = pos;
-    },
+    replaceSelection: (text) => replacements.push(text),
+    getValue: () => "",
+    cm: { contentDOM: editorContent },
   };
   const view = { containerEl, editor };
   const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -311,8 +297,7 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
     replacements[0],
     '宇宙學常數。<sup><a href="https://zh.wikipedia.org/w/index.php?title=Foo#cite_note-15">[15]</a></sup>宇宙膨脹',
   );
-  assert.deepEqual(cursor, { line: 1, ch: 0 });
-  assert.equal(docText.endsWith("\n"), true);
+  assert.equal(blurCount, 1);
 
   // Relative #cite_note fallback omits dead relative anchor; regular 10<sup>6</sup> is untouched
   const relativeCite = convertWebHtmlWithLatex(
@@ -325,100 +310,6 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
 
   const mathSup = convertWebHtmlWithLatex("<p>10<sup>6</sup></p>", dom.window.document, mockHtmlToMarkdown);
   assert.equal(mathSup.hasCitations, false);
-
-  dom.window.close();
-});
-
-test("moves cursor to next line after trailing math HTML or plain-text LaTeX paste but keeps cursor for trailing prose", () => {
-  const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
-  const containerEl = dom.window.document.querySelector(".view");
-  const editorContent = containerEl.querySelector(".cm-content");
-  let docText = "";
-  let cursor = { line: 0, ch: 0 };
-  const editor = {
-    getSelection: () => "",
-    replaceSelection: (text) => {
-      const lines = docText.split("\n");
-      const beforeLines = lines.slice(0, cursor.line);
-      const afterLines = lines.slice(cursor.line + 1);
-      const currentLine = lines[cursor.line] ?? "";
-      const head = [...beforeLines, `${currentLine.slice(0, cursor.ch)}${text}`].join("\n");
-      const tail = `${currentLine.slice(cursor.ch)}${afterLines.length > 0 ? `\n${afterLines.join("\n")}` : ""}`;
-      docText = `${head}${tail}`;
-      const headLines = head.split("\n");
-      cursor = { line: headLines.length - 1, ch: headLines[headLines.length - 1].length };
-    },
-    getValue: () => docText,
-    getCursor: () => cursor,
-    lineCount: () => docText.split("\n").length,
-    getLine: (line) => docText.split("\n")[line] ?? "",
-    replaceRange: (text, from) => {
-      const lines = docText.split("\n");
-      const line = lines[from.line] ?? "";
-      lines[from.line] = `${line.slice(0, from.ch)}${text}${line.slice(from.ch)}`;
-      docText = lines.join("\n");
-    },
-    setCursor: (pos) => {
-      cursor = pos;
-    },
-  };
-  const view = { containerEl, editor };
-  const mockHtmlToMarkdown = (el) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
-
-  // Trailing prose after math -> keeps cursor on same line
-  const proseEvent = createEvent(editorContent, {
-    "text/plain": "See \\(x^2\\) in prose.",
-  });
-  assert.equal(
-    handleEditorPaste(proseEvent, view, { escapeMarkdownSyntax: false, convertLatexOnPaste: true }),
-    true,
-  );
-  assert.equal(cursor.line, 0);
-  assert.equal(docText, "See $x^2$ in prose.");
-
-  // Trailing KaTeX HTML math at end of document -> inserts newline and moves cursor to next line
-  docText = "";
-  cursor = { line: 0, ch: 0 };
-  const trailingMathHtml = createEvent(editorContent, {
-    "text/plain": "sum",
-    "text/html": '<p>4. 验算公式：<span class="katex"><annotation encoding="application/x-tex">\\sum \\lambda_i = \\det(A)</annotation></span></p>',
-  });
-  assert.equal(
-    handleEditorPaste(trailingMathHtml, view, {
-      escapeMarkdownSyntax: false,
-      convertLatexOnPaste: true,
-      htmlToMarkdown: mockHtmlToMarkdown,
-    }),
-    true,
-  );
-  assert.deepEqual(cursor, { line: 1, ch: 0 });
-  assert.equal(docText, "4. 验算公式：$\\sum \\lambda_i = \\det(A)$\n");
-
-  // Trailing plain-text AI chat \(...\) already ending with newline -> keeps cursor at start of existing next line
-  docText = "Existing next line";
-  cursor = { line: 0, ch: 0 };
-  const trailingPlainMath = createEvent(editorContent, {
-    "text/plain": "Result: \\(a + b = c\\)\n",
-  });
-  assert.equal(
-    handleEditorPaste(trailingPlainMath, view, { escapeMarkdownSyntax: false, convertLatexOnPaste: true }),
-    true,
-  );
-  assert.deepEqual(cursor, { line: 1, ch: 0 });
-  assert.equal(docText, "Result: $a + b = c$\nExisting next line");
-
-  // Trailing plain-text AI chat \(...\) without newline when next line already exists -> moves to next line without adding newline
-  docText = "First line\nExisting next line";
-  cursor = { line: 0, ch: 10 };
-  const trailingPlainMathNoNl = createEvent(editorContent, {
-    "text/plain": " Result: \\(a + b = c\\)",
-  });
-  assert.equal(
-    handleEditorPaste(trailingPlainMathNoNl, view, { escapeMarkdownSyntax: false, convertLatexOnPaste: true }),
-    true,
-  );
-  assert.deepEqual(cursor, { line: 1, ch: 0 });
-  assert.equal(docText, "First line Result: $a + b = c$\nExisting next line");
 
   dom.window.close();
 });
