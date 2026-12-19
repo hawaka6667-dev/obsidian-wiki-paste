@@ -813,7 +813,121 @@ function extractMathNodesFromDom(doc: Document, root: Element): ExtractedMath[] 
     }
   }
 
+  // 12. Literal \(...\) and \[...\] delimiters inside DOM text nodes (so htmlToMarkdown never double-escapes them)
+  extractTextDelimiterMathFromDom(doc, root, nextToken, extracted);
+
   return extracted;
+}
+
+function extractTextDelimiterMathFromDom(
+  doc: Document,
+  root: Element,
+  nextToken: (prefix: string) => string,
+  extracted: ExtractedMath[],
+): void {
+  const rawHtml = root.innerHTML;
+  if (!rawHtml.includes("\\(") && !rawHtml.includes("\\[")) {
+    return;
+  }
+
+  const textNodes: Text[] = [];
+  const collectTextNodes = (node: Node): void => {
+    if (node.nodeType === 3) {
+      const parent = node.parentElement;
+      if (parent && !isInsideCodeElement(parent)) {
+        const val = node.textContent ?? "";
+        if (val.includes("\\(") || val.includes("\\[")) {
+          textNodes.push(node as Text);
+        }
+      }
+      return;
+    }
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      const tag = el.localName.toLowerCase();
+      if (tag === "pre" || tag === "code" || tag === "kbd" || tag === "samp" || tag === "script" || tag === "style") {
+        return;
+      }
+    }
+    for (const child of Array.from(node.childNodes)) {
+      collectTextNodes(child);
+    }
+  };
+  collectTextNodes(root);
+
+  for (const textNode of textNodes) {
+    const text = textNode.textContent ?? "";
+    const parts: Array<{ type: "text"; value: string } | { type: "math"; token: string; display: boolean }> = [];
+    let cursor = 0;
+    let index = 0;
+    let changed = false;
+
+    while (index < text.length) {
+      if (text[index] === "\\" && !isEscapedByBackslash(text, index)) {
+        if (text[index + 1] === "(") {
+          const closeIndex = findClosingParenDelimiter(text, index);
+          if (closeIndex !== -1) {
+            const normalized = normalizeExtractedTex(text.slice(index + 2, closeIndex), false);
+            if (normalized) {
+              if (index > cursor) {
+                parts.push({ type: "text", value: text.slice(cursor, index) });
+              }
+              const token = nextToken("WIKIPASTEMATH");
+              extracted.push({ token, tex: normalized, display: false });
+              parts.push({ type: "math", token, display: false });
+              cursor = closeIndex + 2;
+              index = closeIndex + 2;
+              changed = true;
+              continue;
+            }
+          }
+        } else if (text[index + 1] === "[") {
+          const closeIndex = findClosingBracketDelimiter(text, index);
+          if (closeIndex !== -1) {
+            const rawBody = text.slice(index + 2, closeIndex);
+            if (isLikelyDisplayMathBracket(text, index, closeIndex, rawBody)) {
+              const normalized = normalizeExtractedTex(rawBody, true);
+              if (normalized) {
+                if (index > cursor) {
+                  parts.push({ type: "text", value: text.slice(cursor, index) });
+                }
+                const token = nextToken("WIKIPASTEMATH");
+                extracted.push({ token, tex: normalized, display: true });
+                parts.push({ type: "math", token, display: true });
+                cursor = closeIndex + 2;
+                index = closeIndex + 2;
+                changed = true;
+                continue;
+              }
+            }
+          }
+        }
+      }
+      index += 1;
+    }
+
+    if (!changed) {
+      continue;
+    }
+
+    if (cursor < text.length) {
+      parts.push({ type: "text", value: text.slice(cursor) });
+    }
+
+    const fragment = doc.createDocumentFragment();
+    for (const part of parts) {
+      if (part.type === "text") {
+        fragment.appendChild(doc.createTextNode(part.value));
+      } else if (part.display) {
+        const block = doc.createElementNS("http://www.w3.org/1999/xhtml", "p");
+        block.textContent = part.token;
+        fragment.appendChild(block);
+      } else {
+        fragment.appendChild(doc.createTextNode(part.token));
+      }
+    }
+    textNode.replaceWith(fragment);
+  }
 }
 
 function normalizeFileLinkUri(rawValue: string, allowRawOsPath: boolean): string | null {
@@ -1098,6 +1212,18 @@ export function convertWebHtmlWithLatex(
   const extractedCitations = extractCitationSuperscriptsFromDom(parsed, parsed.body);
   const extractedLinks = extractFileLinksFromDom(parsed, parsed.body);
   if (extractedMath.length === 0 && extractedLinks.length === 0 && extractedCitations.length === 0) {
+    if (convertLatex && (html.includes("\\(") || html.includes("\\["))) {
+      const fallbackRaw = htmlToMarkdown(parsed.body);
+      const fallbackConverted = convertLatexDelimiters(fallbackRaw);
+      if (fallbackConverted !== fallbackRaw) {
+        return {
+          markdown: fallbackConverted,
+          hasMath: true,
+          hasLinks: false,
+          hasCitations: false,
+        };
+      }
+    }
     return { markdown: "", hasMath: false, hasLinks: false, hasCitations: false };
   }
 

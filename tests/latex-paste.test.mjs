@@ -289,6 +289,7 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
     handleEditorPaste(wikiPasteEvent, view, {
       escapeMarkdownSyntax: false,
       convertLatexOnPaste: true,
+      afterPasteCursorMode: "blur",
       htmlToMarkdown: mockHtmlToMarkdown,
     }),
     true,
@@ -312,4 +313,149 @@ test("preserves Wikipedia citation superscripts as HTML <sup><a href>...</a></su
   assert.equal(mathSup.hasCitations, false);
 
   dom.window.close();
+});
+
+test("extracts literal \\(...\\) and \\[...\\] from clipboard HTML synchronously even when htmlToMarkdown escapes backslashes", () => {
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const doc = dom.window.document;
+  // Simulate htmlToMarkdown aggressively escaping backslashes and underscores
+  const escapingHtmlToMarkdown = (el) =>
+    (el.textContent ?? "")
+      .replace(/\\/g, "\\\\")
+      .replace(/_/g, "\\_")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const html = `
+    <ol>
+      <li><strong>定义式：</strong> \\(Av=\\lambda v\\quad (v\\ne 0)\\)</li>
+      <li><strong>特征方程（求特征值 \\(\\lambda \\)）：</strong> \\(\\det (A-\\lambda I)=0\\)</li>
+      <li><strong>验算：</strong> \\(\\sum \\lambda _{i}=\\text{tr}(A)\\)</li>
+    </ol>
+    <p><code>\\(keep_in_code\\)</code></p>
+  `;
+  const result = convertWebHtmlWithLatex(html, doc, escapingHtmlToMarkdown);
+  assert.equal(result.hasMath, true);
+  assert.equal(result.markdown.includes("$Av=\\lambda v\\quad (v\\ne 0)$"), true);
+  assert.equal(result.markdown.includes("$\\lambda$"), true);
+  assert.equal(result.markdown.includes("$\\det (A-\\lambda I)=0$"), true);
+  assert.equal(result.markdown.includes("$\\sum \\lambda _{i}=\\text{tr}(A)$"), true);
+  assert.equal(result.markdown.includes("$keep_in_code$"), false);
+
+  dom.window.close();
+});
+
+test("supports all afterPasteCursorMode options (next-line, trailing-space, blur, none)", () => {
+  const createEditorFixture = (initialText = "", initialCursor = { line: 0, ch: 0 }) => {
+    const dom = new JSDOM("<div class='view'><div class='cm-content'></div></div>");
+    const containerEl = dom.window.document.querySelector(".view");
+    const editorContent = containerEl.querySelector(".cm-content");
+    let docText = initialText;
+    let cursor = { ...initialCursor };
+    let blurCount = 0;
+    editorContent.blur = () => {
+      blurCount += 1;
+    };
+    const editor = {
+      getSelection: () => "",
+      replaceSelection: (text) => {
+        const lines = docText.split("\n");
+        const beforeLines = lines.slice(0, cursor.line);
+        const afterLines = lines.slice(cursor.line + 1);
+        const currentLine = lines[cursor.line] ?? "";
+        const head = [...beforeLines, `${currentLine.slice(0, cursor.ch)}${text}`].join("\n");
+        const tail = `${currentLine.slice(cursor.ch)}${afterLines.length > 0 ? `\n${afterLines.join("\n")}` : ""}`;
+        docText = `${head}${tail}`;
+        const headLines = head.split("\n");
+        cursor = { line: headLines.length - 1, ch: headLines[headLines.length - 1].length };
+      },
+      getValue: () => docText,
+      getCursor: () => cursor,
+      lineCount: () => docText.split("\n").length,
+      getLine: (line) => docText.split("\n")[line] ?? "",
+      replaceRange: (text, from) => {
+        const lines = docText.split("\n");
+        const line = lines[from.line] ?? "";
+        lines[from.line] = `${line.slice(0, from.ch)}${text}${line.slice(from.ch)}`;
+        docText = lines.join("\n");
+      },
+      setCursor: (pos) => {
+        cursor = { ...pos };
+      },
+      cm: { contentDOM: editorContent },
+    };
+    const view = { containerEl, editor };
+    return {
+      dom,
+      editorContent,
+      view,
+      getState: () => ({ docText, cursor, blurCount }),
+    };
+  };
+
+  // next-line at end of doc
+  const nextLineEnd = createEditorFixture();
+  assert.equal(
+    handleEditorPaste(createEvent(nextLineEnd.editorContent, { "text/plain": "Sum: \\(a + b\\)" }), nextLineEnd.view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      afterPasteCursorMode: "next-line",
+    }),
+    true,
+  );
+  assert.deepEqual(nextLineEnd.getState(), { docText: "Sum: $a + b$\n", cursor: { line: 1, ch: 0 }, blurCount: 0 });
+  nextLineEnd.dom.window.close();
+
+  // next-line with existing next line
+  const nextLineMid = createEditorFixture("Header\nExisting", { line: 0, ch: 6 });
+  assert.equal(
+    handleEditorPaste(createEvent(nextLineMid.editorContent, { "text/plain": " \\(x^2\\)" }), nextLineMid.view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      afterPasteCursorMode: "next-line",
+    }),
+    true,
+  );
+  assert.deepEqual(nextLineMid.getState(), { docText: "Header $x^2$\nExisting", cursor: { line: 1, ch: 0 }, blurCount: 0 });
+  nextLineMid.dom.window.close();
+
+  // trailing-space
+  const trailingSpace = createEditorFixture();
+  assert.equal(
+    handleEditorPaste(createEvent(trailingSpace.editorContent, { "text/plain": "Sum: \\(a + b\\)" }), trailingSpace.view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      afterPasteCursorMode: "trailing-space",
+    }),
+    true,
+  );
+  assert.deepEqual(trailingSpace.getState(), { docText: "Sum: $a + b$ ", cursor: { line: 0, ch: 13 }, blurCount: 0 });
+  trailingSpace.dom.window.close();
+
+  // blur
+  const blurMode = createEditorFixture();
+  assert.equal(
+    handleEditorPaste(createEvent(blurMode.editorContent, { "text/plain": "Sum: \\(a + b\\)" }), blurMode.view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      afterPasteCursorMode: "blur",
+    }),
+    true,
+  );
+  assert.equal(blurMode.getState().docText, "Sum: $a + b$");
+  assert.equal(blurMode.getState().blurCount, 1);
+  blurMode.dom.window.close();
+
+  // none
+  const noneMode = createEditorFixture();
+  assert.equal(
+    handleEditorPaste(createEvent(noneMode.editorContent, { "text/plain": "Sum: \\(a + b\\)" }), noneMode.view, {
+      escapeMarkdownSyntax: false,
+      convertLatexOnPaste: true,
+      afterPasteCursorMode: "none",
+    }),
+    true,
+  );
+  assert.deepEqual(noneMode.getState(), { docText: "Sum: $a + b$", cursor: { line: 0, ch: 12 }, blurCount: 0 });
+  noneMode.dom.window.close();
 });

@@ -4,6 +4,7 @@
 // Converts web/AI LaTeX formulas, snapshots native rich pastes, and applies optional syntax escaping.
 import type { Editor, MarkdownView } from "obsidian";
 import { convertLatexDelimiters, convertWebHtmlWithLatex } from "../latex-paste/latex-paste";
+import type { AfterPasteCursorMode } from "../settings";
 import {
   escapeMarkdownLinkLabelBrackets,
   escapeMarkdownSyntax,
@@ -13,6 +14,7 @@ import {
 export interface EditorPasteOptions {
   escapeMarkdownSyntax?: boolean;
   convertLatexOnPaste?: boolean;
+  afterPasteCursorMode?: AfterPasteCursorMode;
   htmlToMarkdown?: (element: HTMLElement) => string;
 }
 
@@ -69,10 +71,35 @@ export function consumeRecentInternalMarkdownCopy(document: Document, clipboardT
   return clipboardText === recentCopy.text;
 }
 
+function hasTrailingLivePreviewToken(
+  markdown: string,
+  meta: { hasMath?: boolean; hasCitations?: boolean; hasLinks?: boolean },
+): boolean {
+  const lastNonEmptyLine = markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .pop() ?? "";
+  if (!lastNonEmptyLine) {
+    return false;
+  }
+  if (meta.hasMath && /\$$/.test(lastNonEmptyLine)) {
+    return true;
+  }
+  if (meta.hasCitations && /<sup\b/i.test(lastNonEmptyLine)) {
+    return true;
+  }
+  if (meta.hasLinks && /\]\([^)\r\n]+\)$/.test(lastNonEmptyLine)) {
+    return true;
+  }
+  return false;
+}
+
 function blurEditorAfterHtmlPaste(view: MarkdownView): void {
-  const editorWithCm = view.editor as Editor & { cm?: { contentDOM?: HTMLElement } };
+  const editorWithCm = view.editor as Editor & { blur?: () => void; cm?: { contentDOM?: HTMLElement } };
   const doc = view.containerEl.ownerDocument;
   const blurNow = () => {
+    editorWithCm.blur?.();
     editorWithCm.cm?.contentDOM?.blur?.();
     const activeEl = doc.activeElement as HTMLElement | null;
     if (activeEl && typeof activeEl.blur === "function" && activeEl.closest(".cm-editor, .cm-content")) {
@@ -80,9 +107,65 @@ function blurEditorAfterHtmlPaste(view: MarkdownView): void {
     }
   };
   blurNow();
-  const raf = doc.defaultView?.requestAnimationFrame;
-  if (typeof raf === "function") {
-    raf(blurNow);
+  const hostWindow = doc.defaultView;
+  if (hostWindow) {
+    if (typeof hostWindow.requestAnimationFrame === "function") {
+      hostWindow.requestAnimationFrame(blurNow);
+    }
+    if (typeof hostWindow.setTimeout === "function") {
+      hostWindow.setTimeout(blurNow, 0);
+    }
+  }
+}
+
+function moveCursorToNextLineAfterPaste(view: MarkdownView): void {
+  const editor = view.editor;
+  if (
+    typeof editor.getCursor !== "function"
+    || typeof editor.lineCount !== "function"
+    || typeof editor.setCursor !== "function"
+  ) {
+    return;
+  }
+
+  const cursor = editor.getCursor("to");
+  const nextLine = cursor.line + 1;
+  if (nextLine < editor.lineCount()) {
+    editor.setCursor({ line: nextLine, ch: 0 });
+    return;
+  }
+
+  if (typeof editor.getLine === "function" && typeof editor.replaceRange === "function") {
+    const lineText = editor.getLine(cursor.line);
+    editor.replaceRange("\n", { line: cursor.line, ch: lineText.length });
+    editor.setCursor({ line: nextLine, ch: 0 });
+  }
+}
+
+function insertWithCursorMode(
+  view: MarkdownView,
+  markdown: string,
+  meta: { hasMath?: boolean; hasCitations?: boolean; hasLinks?: boolean },
+  mode: AfterPasteCursorMode,
+): void {
+  const shouldAdjust = mode !== "none" && hasTrailingLivePreviewToken(markdown, meta);
+  const alreadyEndsWithNewline = /\r?\n$/.test(markdown);
+  const alreadyEndsWithWhitespace = /\s$/.test(markdown);
+
+  if (shouldAdjust && mode === "trailing-space" && !alreadyEndsWithWhitespace) {
+    view.editor.replaceSelection(`${markdown} `);
+    return;
+  }
+
+  view.editor.replaceSelection(markdown);
+  if (!shouldAdjust) {
+    return;
+  }
+
+  if (mode === "next-line" && !alreadyEndsWithNewline) {
+    moveCursorToNextLineAfterPaste(view);
+  } else if (mode === "blur") {
+    blurEditorAfterHtmlPaste(view);
   }
 }
 
@@ -99,6 +182,7 @@ export function handleEditorPaste(
 
   const shouldEscape = options.escapeMarkdownSyntax ?? true;
   const shouldConvertLatex = options.convertLatexOnPaste ?? false;
+  const cursorMode: AfterPasteCursorMode = options.afterPasteCursorMode ?? "next-line";
 
   const clipboardData = event.clipboardData;
   const clipboardText = clipboardData?.getData("text/plain");
@@ -122,11 +206,7 @@ export function handleEditorPaste(
           : escapeMarkdownLinkLabelBrackets(converted.markdown, { preserveLatex: shouldConvertLatex });
         event.preventDefault();
         event.stopPropagation();
-        view.editor.replaceSelection(finalMarkdown);
-        const lastLine = finalMarkdown.split(/\r?\n/).pop() ?? "";
-        if (converted.hasCitations && /<sup\b/i.test(lastLine)) {
-          blurEditorAfterHtmlPaste(view);
-        }
+        insertWithCursorMode(view, finalMarkdown, converted, cursorMode);
         return true;
       }
     }
@@ -168,7 +248,7 @@ export function handleEditorPaste(
 
   event.preventDefault();
   event.stopPropagation();
-  view.editor.replaceSelection(convertedText);
+  insertWithCursorMode(view, convertedText, { hasMath: shouldConvertLatex }, cursorMode);
   return true;
 }
 

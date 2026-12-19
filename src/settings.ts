@@ -5,9 +5,12 @@
 import { PluginSettingTab, Setting, type App, type Plugin } from "obsidian";
 import type { UpdateCheckResult } from "./shared/update-check";
 
+export type AfterPasteCursorMode = "next-line" | "trailing-space" | "blur" | "none";
+
 export interface WikiPasteSettings {
   escapeMarkdownSyntax: boolean;
   convertLatexOnPaste: boolean;
+  afterPasteCursorMode: AfterPasteCursorMode;
   toggleLatexDelimiterButton: boolean;
   copyImageSource: boolean;
   autoExpandCanvasCards: boolean;
@@ -27,6 +30,7 @@ export interface StoredWikiPasteSettings extends Partial<WikiPasteSettings> {
 export const DEFAULT_SETTINGS: WikiPasteSettings = {
   escapeMarkdownSyntax: false,
   convertLatexOnPaste: true,
+  afterPasteCursorMode: "next-line",
   toggleLatexDelimiterButton: true,
   copyImageSource: true,
   autoExpandCanvasCards: true,
@@ -39,12 +43,20 @@ export const DEFAULT_SETTINGS: WikiPasteSettings = {
   pasteWebContentAsHtml: false,
 };
 
+function normalizeAfterPasteCursorMode(value: unknown): AfterPasteCursorMode {
+  if (value === "next-line" || value === "trailing-space" || value === "blur" || value === "none") {
+    return value;
+  }
+  return DEFAULT_SETTINGS.afterPasteCursorMode;
+}
+
 export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPasteSettings {
   return {
     escapeMarkdownSyntax: saved?.escapeMarkdownSyntax
       ?? saved?.escapeFootnoteReferences
       ?? DEFAULT_SETTINGS.escapeMarkdownSyntax,
     convertLatexOnPaste: saved?.convertLatexOnPaste ?? DEFAULT_SETTINGS.convertLatexOnPaste,
+    afterPasteCursorMode: normalizeAfterPasteCursorMode(saved?.afterPasteCursorMode),
     toggleLatexDelimiterButton: saved?.toggleLatexDelimiterButton ?? DEFAULT_SETTINGS.toggleLatexDelimiterButton,
     copyImageSource: saved?.copyImageSource ?? DEFAULT_SETTINGS.copyImageSource,
     autoExpandCanvasCards: saved?.autoExpandCanvasCards ?? DEFAULT_SETTINGS.autoExpandCanvasCards,
@@ -149,6 +161,16 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "Experimental / incomplete: insert webpage HTML unchanged in the Markdown editor instead of using Obsidian's conversion.",
       "pasteWebContentAsHtml",
     );
+    new Setting(containerEl)
+      .setName("Cursor after trailing math / citation / link paste")
+      .setDesc("Prevent Obsidian Live Preview from leaving the pasted closing $, </sup>, or link in raw source mode.")
+      .addDropdown((dropdown) => dropdown
+        .addOption("next-line", "Move to next line (auto-newline at end)")
+        .addOption("trailing-space", "Append trailing space (stay on line)")
+        .addOption("blur", "Blur editor (remove focus)")
+        .addOption("none", "Do nothing")
+        .setValue(this.plugin.settings.afterPasteCursorMode)
+        .onChange((value) => this.plugin.updateSetting("afterPasteCursorMode", value as AfterPasteCursorMode)));
 
     new Setting(containerEl).setName("Support & feedback").setHeading();
     new Setting(containerEl)
@@ -210,7 +232,11 @@ export class WikiPasteSettingTab extends PluginSettingTab {
     });
   }
 
-  private addToggle(name: string, desc: string, key: keyof WikiPasteSettings): void {
+  private addToggle(
+    name: string,
+    desc: string,
+    key: { [K in keyof WikiPasteSettings]: WikiPasteSettings[K] extends boolean ? K : never }[keyof WikiPasteSettings],
+  ): void {
     new Setting(this.containerEl)
       .setName(name)
       .setDesc(desc)

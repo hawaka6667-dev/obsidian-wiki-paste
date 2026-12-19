@@ -13,6 +13,7 @@ Enhances Obsidian Markdown and Canvas editing/pasting: converts web and AI-chat 
 - Plugin id: `wiki-paste`; minimum Obsidian version: `1.5.0`.
 - Enabled by default (`true`):
   - `convertLatexOnPaste`
+  - `afterPasteCursorMode` (`"next-line"` default; options: `"next-line"`, `"trailing-space"`, `"blur"`, `"none"`)
   - `toggleLatexDelimiterButton`
   - `copyImageSource`
   - `autoExpandCanvasCards`

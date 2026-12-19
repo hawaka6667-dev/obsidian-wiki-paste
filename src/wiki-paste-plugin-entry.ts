@@ -338,6 +338,7 @@ export default class WikiPastePlugin extends Plugin {
       const pasteOptions = {
         escapeMarkdownSyntax: this.settings.escapeMarkdownSyntax,
         convertLatexOnPaste: this.settings.convertLatexOnPaste,
+        afterPasteCursorMode: this.settings.afterPasteCursorMode,
         htmlToMarkdown,
       };
       if (markdownView) {
