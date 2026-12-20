@@ -131,31 +131,6 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "copyImageSource",
     );
     this.addToggle(
-      "Shrink oversized pasted images",
-      "Automatically recompress pasted raster images above the configured size limit, with a maximum edge of 2560 px, before saving them as attachments. Smaller images keep Obsidian's native paste behavior.",
-      "compressLargePastedImages",
-    );
-    new Setting(containerEl)
-      .setName("Pasted image size limit (MiB)")
-      .setDesc("Images above this size are recompressed to stay at or below this limit. Allowed range: 1-200 MiB. Default: 30 MiB.")
-      .addText((text) => {
-        text.inputEl.type = "number";
-        text.inputEl.min = "1";
-        text.inputEl.max = "200";
-        text.inputEl.step = "1";
-        text
-          .setValue(this.plugin.settings.largePastedImageSizeLimitMb.toString())
-          .onChange((value) => {
-            const parsed = Number(value);
-            if (Number.isFinite(parsed)) {
-              void this.plugin.updateSetting(
-                "largePastedImageSizeLimitMb",
-                normalizeImageSizeLimit(parsed),
-              );
-            }
-          });
-      });
-    this.addToggle(
       "Auto-expand pasted Canvas cards",
       "Resize text cards after pasting so their content is visible.",
       "autoExpandCanvasCards",
@@ -210,6 +185,32 @@ export class WikiPasteSettingTab extends PluginSettingTab {
         .addOption("none", "Do nothing")
         .setValue(this.plugin.settings.afterPasteCursorMode)
         .onChange((value) => this.plugin.updateSetting("afterPasteCursorMode", value as AfterPasteCursorMode)));
+
+    this.addToggle(
+      "Shrink oversized pasted images",
+      "Automatically recompress pasted raster images above the configured size limit, with a maximum edge of 2560 px, before saving them as attachments. Smaller images keep Obsidian's native paste behavior.",
+      "compressLargePastedImages",
+    );
+    new Setting(containerEl)
+      .setName("Pasted image size limit (MiB)")
+      .setDesc("Images above this size are recompressed to stay at or below this limit. Allowed range: 1-200 MiB. Default: 30 MiB.")
+      .addText((text) => {
+        text.inputEl.type = "number";
+        text.inputEl.min = "1";
+        text.inputEl.max = "200";
+        text.inputEl.step = "1";
+        text
+          .setValue(this.plugin.settings.largePastedImageSizeLimitMb.toString())
+          .onChange((value) => {
+            const parsed = Number(value);
+            if (Number.isFinite(parsed)) {
+              void this.plugin.updateSetting(
+                "largePastedImageSizeLimitMb",
+                normalizeImageSizeLimit(parsed),
+              );
+            }
+          });
+      });
 
     new Setting(containerEl).setName("Support & feedback").setHeading();
     new Setting(containerEl)
