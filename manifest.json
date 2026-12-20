@@ -1,8 +1,8 @@
 {
   "id": "wiki-paste",
   "name": "Wiki Paste",
-  "version": "0.2.39",
-  "minAppVersion": "1.5.0",
+  "version": "0.2.40",
+  "minAppVersion": "1.5.7",
   "description": "Preserve copied wiki text when pasting into Markdown.",
   "author": "hawaka6667-dev",
   "isDesktopOnly": false

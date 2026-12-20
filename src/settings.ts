@@ -13,6 +13,8 @@ export interface WikiPasteSettings {
   afterPasteCursorMode: AfterPasteCursorMode;
   toggleLatexDelimiterButton: boolean;
   copyImageSource: boolean;
+  compressLargePastedImages: boolean;
+  largePastedImageSizeLimitMb: number;
   autoExpandCanvasCards: boolean;
   canvasCardCopyToMarkdown: boolean;
   splitMarkdownPasteIntoCanvasCards: boolean;
@@ -33,6 +35,8 @@ export const DEFAULT_SETTINGS: WikiPasteSettings = {
   afterPasteCursorMode: "next-line",
   toggleLatexDelimiterButton: true,
   copyImageSource: true,
+  compressLargePastedImages: true,
+  largePastedImageSizeLimitMb: 30,
   autoExpandCanvasCards: true,
   canvasCardCopyToMarkdown: true,
   splitMarkdownPasteIntoCanvasCards: false,
@@ -50,6 +54,13 @@ function normalizeAfterPasteCursorMode(value: unknown): AfterPasteCursorMode {
   return DEFAULT_SETTINGS.afterPasteCursorMode;
 }
 
+function normalizeImageSizeLimit(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_SETTINGS.largePastedImageSizeLimitMb;
+  }
+  return Math.min(200, Math.max(1, Math.round(value)));
+}
+
 export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPasteSettings {
   return {
     escapeMarkdownSyntax: saved?.escapeMarkdownSyntax
@@ -59,6 +70,9 @@ export function normalizeSettings(saved: StoredWikiPasteSettings | null): WikiPa
     afterPasteCursorMode: normalizeAfterPasteCursorMode(saved?.afterPasteCursorMode),
     toggleLatexDelimiterButton: saved?.toggleLatexDelimiterButton ?? DEFAULT_SETTINGS.toggleLatexDelimiterButton,
     copyImageSource: saved?.copyImageSource ?? DEFAULT_SETTINGS.copyImageSource,
+    compressLargePastedImages:
+      saved?.compressLargePastedImages ?? DEFAULT_SETTINGS.compressLargePastedImages,
+    largePastedImageSizeLimitMb: normalizeImageSizeLimit(saved?.largePastedImageSizeLimitMb),
     autoExpandCanvasCards: saved?.autoExpandCanvasCards ?? DEFAULT_SETTINGS.autoExpandCanvasCards,
     canvasCardCopyToMarkdown: saved?.canvasCardCopyToMarkdown ?? DEFAULT_SETTINGS.canvasCardCopyToMarkdown,
     splitMarkdownPasteIntoCanvasCards:
@@ -116,6 +130,31 @@ export class WikiPasteSettingTab extends PluginSettingTab {
       "When copying a single image embed or rendered image (Ctrl+C or context menu), write the actual PNG image to the clipboard for screenshot/chat apps while keeping the ![[...]] link for in-Obsidian paste.",
       "copyImageSource",
     );
+    this.addToggle(
+      "Shrink oversized pasted images",
+      "Automatically recompress pasted raster images above the configured size limit, with a maximum edge of 2560 px, before saving them as attachments. Smaller images keep Obsidian's native paste behavior.",
+      "compressLargePastedImages",
+    );
+    new Setting(containerEl)
+      .setName("Pasted image size limit (MiB)")
+      .setDesc("Images above this size are recompressed to stay at or below this limit. Allowed range: 1-200 MiB. Default: 30 MiB.")
+      .addText((text) => {
+        text.inputEl.type = "number";
+        text.inputEl.min = "1";
+        text.inputEl.max = "200";
+        text.inputEl.step = "1";
+        text
+          .setValue(this.plugin.settings.largePastedImageSizeLimitMb.toString())
+          .onChange((value) => {
+            const parsed = Number(value);
+            if (Number.isFinite(parsed)) {
+              void this.plugin.updateSetting(
+                "largePastedImageSizeLimitMb",
+                normalizeImageSizeLimit(parsed),
+              );
+            }
+          });
+      });
     this.addToggle(
       "Auto-expand pasted Canvas cards",
       "Resize text cards after pasting so their content is visible.",

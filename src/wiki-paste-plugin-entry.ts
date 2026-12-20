@@ -23,6 +23,7 @@ import {
   type CopyImageSourceHost,
   type ImageFileLike,
 } from "./image-copy/copy-image-source";
+import { compressPastedImage, startLargeImagePaste } from "./image-copy/large-image-paste";
 import { handleCommentAutoPairKeydown } from "./editor-actions/comment-auto-pair";
 import { handleMoveSelectedLinesKeydown } from "./editor-actions/move-selected-lines";
 import { handleSelectLineThenAllKeydown } from "./editor-actions/select-line-then-all";
@@ -315,6 +316,33 @@ export default class WikiPastePlugin extends Plugin {
         this.app.workspace.activeEditor?.editor ?? null,
       )) {
         return;
+      }
+
+      const imagePasteEditor = resolveActiveCmEditor(
+        event.target as Element | null,
+        markdownView,
+        activeView,
+        this.app.workspace.activeEditor?.editor ?? null,
+      );
+      if (this.settings.compressLargePastedImages && imagePasteEditor?.replaceSelection) {
+        const sourcePath = markdownView?.file?.path ?? this.app.workspace.getActiveFile()?.path ?? "";
+        const imageSizeLimitBytes = this.settings.largePastedImageSizeLimitMb * 1024 * 1024;
+        const paste = startLargeImagePaste(event, {
+          compressImage: async (file) => await compressPastedImage(file, targetDoc, imageSizeLimitBytes),
+          saveAttachment: async (filename, blob) => {
+            const path = await this.app.fileManager.getAvailablePathForAttachment(filename, sourcePath);
+            const attachment = await this.app.vault.createBinary(path, await blob.arrayBuffer());
+            const link = this.app.fileManager.generateMarkdownLink(attachment, sourcePath);
+            return link.startsWith("!") ? link : `!${link}`;
+          },
+          insertMarkdown: (markdown) => imagePasteEditor.replaceSelection?.(markdown),
+          notifyError: (message) => new Notice(message),
+          thresholdBytes: imageSizeLimitBytes,
+        });
+        if (paste) {
+          void paste;
+          return;
+        }
       }
 
       if (this.settings.pasteWebContentAsHtml && markdownView && pasteClipboardHtml(event, markdownView)) {
