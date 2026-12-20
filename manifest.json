@@ -1,9 +1,9 @@
 {
   "id": "wiki-paste",
   "name": "Wiki Paste",
-  "version": "0.2.42",
+  "version": "0.2.43",
   "minAppVersion": "1.5.7",
-  "description": "Copy images from Obsidian as real image data instead of filenames, with cleaner AI/web LaTeX, oversized-image compression, and better Canvas paste.",
+  "description": "Copy images as real image data instead of filenames, with cleaner AI/web LaTeX, oversized-image compression, and better Canvas paste.",
   "author": "hawaka6667-dev",
   "isDesktopOnly": false
 }
