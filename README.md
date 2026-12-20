@@ -1,10 +1,12 @@
-# Wiki Paste
+# Wiki Paste — Better Paste for Obsidian
 
-> Seamless **LaTeX copy-paste**, **Canvas card automation**, and **smart editor shortcuts** for Obsidian.
+> A smarter **copy-paste toolkit for Obsidian**: paste clean LaTeX from AI chats and webpages, copy images as image data, automatically shrink oversized pasted images, and move Canvas content without breaking formatting.
 
-![Obsidian 1.5.0+](https://img.shields.io/badge/Obsidian-1.5.0%2B-7c3aed?style=flat-square&logo=obsidian&logoColor=white)
+![Obsidian 1.5.7+](https://img.shields.io/badge/Obsidian-1.5.7%2B-7c3aed?style=flat-square&logo=obsidian&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)
 ![GitHub Issues](https://img.shields.io/github/issues/hawaka6667-dev/obsidian-wiki-paste?style=flat-square)
+
+**Looking for a better paste experience in Obsidian?** Wiki Paste keeps useful formatting when you paste from ChatGPT, DeepSeek, Claude, Gemini, Wikipedia, and other websites, while making image and Canvas workflows faster.
 
 ---
 
@@ -48,11 +50,24 @@ Familiar editing ergonomics for both Markdown notes and Canvas text cards.
 
 ---
 
+### 4. Better Image Copy & Paste
+
+Copy images as actual clipboard image data, or keep attachments small enough for mobile Git sync.
+
+- **Copy Image Source**: Copy a single embedded or rendered image as PNG for chat, screenshot, design, and image-editor apps. Pasting back inside Obsidian restores the original `![[...]]` link.
+- **Shrink Oversized Pasted Images**: Images above the configurable limit (30 MiB by default) are automatically recompressed before they are saved as vault attachments.
+- **Transparent and Mixed Image Pastes**: Supports PNG, JPEG, WebP, BMP, and AVIF. Animation formats such as GIF are left to Obsidian's native paste behavior.
+
+---
+
 ## Settings Overview
 
 | Setting | Default | Description |
 | --- | :---: | --- |
 | **Convert and preserve pasted LaTeX** | ON | Converts web/AI math HTML and `\(...\)` / `\[...\]` to `$...$` / `$$...$$`. |
+| **Copy image source instead of filename** | ON | Copies the selected image pixels while preserving its Obsidian embed link for internal paste. |
+| **Shrink oversized pasted images** | ON | Recompresses raster image pastes above the configured size limit before creating attachments. |
+| **Pasted image size limit (MiB)** | 30 | Adjustable threshold for automatic pasted-image compression, from 1 to 200 MiB. |
 | **Auto-expand pasted Canvas cards** | ON | Resizes Canvas text cards after pasting so content is visible. |
 | **Paste copied or cut Canvas cards to Markdown / Canvas card** | ON | Pastes copied/cut Canvas text cards (blank-line separated) into a note or another Canvas card. |
 | **Split pasted Markdown into multiple Canvas cards** | OFF | Splits blank-line-separated Markdown blocks into multiple Canvas cards when pasting onto Canvas. |

@@ -1,9 +1,9 @@
 {
   "id": "wiki-paste",
   "name": "Wiki Paste",
-  "version": "0.2.40",
+  "version": "0.2.41",
   "minAppVersion": "1.5.7",
-  "description": "Preserve copied wiki text when pasting into Markdown.",
+  "description": "Better paste for Obsidian: clean LaTeX from AI/web, smart image copy and compression, Canvas card paste automation, and editor shortcuts.",
   "author": "hawaka6667-dev",
   "isDesktopOnly": false
 }
