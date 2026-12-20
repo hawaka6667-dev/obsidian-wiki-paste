@@ -1,6 +1,6 @@
 # Wiki Paste — Better Paste for Obsidian
 
-> A smarter **copy-paste toolkit for Obsidian**: paste clean LaTeX from AI chats and webpages, copy images as image data, automatically shrink oversized pasted images, and move Canvas content without breaking formatting.
+> **Copy images from Obsidian as real image data instead of filenames**, while also getting cleaner LaTeX from AI/web, automatic oversized-image compression, Canvas paste automation, and smarter editor shortcuts.
 
 ![Obsidian 1.5.7+](https://img.shields.io/badge/Obsidian-1.5.7%2B-7c3aed?style=flat-square&logo=obsidian&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)
@@ -12,7 +12,18 @@
 
 ## Features at a Glance
 
-### 1. Copy & Paste LaTeX from Webpages and AI Chats
+### 1. Copy Image Source Instead of Filename
+
+Copy a single embedded image, rendered image, or image file from Obsidian and paste the **actual PNG image** into chat apps, image editors, screenshot tools, or design apps instead of a path or filename.
+
+- **Real Image Clipboard Data**: `Ctrl+C`, the image context menu, and the Command Palette write the source image as PNG.
+- **Obsidian-Safe Round Trip**: Pasting inside Obsidian restores the original `![[...]]` embed, so the attachment is not duplicated.
+- **Automatic Large-Image Compression**: Pasted raster images above the configurable limit (30 MiB by default) are recompressed before being saved as attachments.
+- **Format Support**: Handles PNG, JPEG, WebP, BMP, and AVIF. Animation formats such as GIF keep Obsidian's native paste behavior.
+
+---
+
+### 2. Copy & Paste LaTeX from Webpages and AI Chats
 
 Copy rendered equations or Markdown responses directly from **Google, ChatGPT, Claude, Gemini, Wikipedia, GitHub, MathJax, or KaTeX** and paste them straight into Obsidian — no broken symbols, no duplicated text, and no escaped `$` signs.
 
@@ -24,7 +35,7 @@ Copy rendered equations or Markdown responses directly from **Google, ChatGPT, C
 
 ---
 
-### 2. Canvas Auto-Expand & Card-to-Markdown / Card-to-Card
+### 3. Canvas Auto-Expand & Card-to-Markdown / Card-to-Card
 
 Work faster in **Obsidian Canvas** without manual resizing or clipboard loss.
 
@@ -36,7 +47,7 @@ Work faster in **Obsidian Canvas** without manual resizing or clipboard loss.
 
 ---
 
-### 3. Smart Editor Shortcuts (`Ctrl+A` & `Alt + ↑ / ↓`)
+### 4. Smart Editor Shortcuts (`Ctrl+A` & `Alt + ↑ / ↓`)
 
 Familiar editing ergonomics for both Markdown notes and Canvas text cards.
 
@@ -50,24 +61,14 @@ Familiar editing ergonomics for both Markdown notes and Canvas text cards.
 
 ---
 
-### 4. Better Image Copy & Paste
-
-Copy images as actual clipboard image data, or keep attachments small enough for mobile Git sync.
-
-- **Copy Image Source**: Copy a single embedded or rendered image as PNG for chat, screenshot, design, and image-editor apps. Pasting back inside Obsidian restores the original `![[...]]` link.
-- **Shrink Oversized Pasted Images**: Images above the configurable limit (30 MiB by default) are automatically recompressed before they are saved as vault attachments.
-- **Transparent and Mixed Image Pastes**: Supports PNG, JPEG, WebP, BMP, and AVIF. Animation formats such as GIF are left to Obsidian's native paste behavior.
-
----
-
 ## Settings Overview
 
 | Setting | Default | Description |
 | --- | :---: | --- |
-| **Convert and preserve pasted LaTeX** | ON | Converts web/AI math HTML and `\(...\)` / `\[...\]` to `$...$` / `$$...$$`. |
 | **Copy image source instead of filename** | ON | Copies the selected image pixels while preserving its Obsidian embed link for internal paste. |
 | **Shrink oversized pasted images** | ON | Recompresses raster image pastes above the configured size limit before creating attachments. |
 | **Pasted image size limit (MiB)** | 30 | Adjustable threshold for automatic pasted-image compression, from 1 to 200 MiB. |
+| **Convert and preserve pasted LaTeX** | ON | Converts web/AI math HTML and `\(...\)` / `\[...\]` to `$...$` / `$$...$$`. |
 | **Auto-expand pasted Canvas cards** | ON | Resizes Canvas text cards after pasting so content is visible. |
 | **Paste copied or cut Canvas cards to Markdown / Canvas card** | ON | Pastes copied/cut Canvas text cards (blank-line separated) into a note or another Canvas card. |
 | **Split pasted Markdown into multiple Canvas cards** | OFF | Splits blank-line-separated Markdown blocks into multiple Canvas cards when pasting onto Canvas. |

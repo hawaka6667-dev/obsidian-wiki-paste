@@ -3,7 +3,7 @@
   "name": "Wiki Paste",
   "version": "0.2.42",
   "minAppVersion": "1.5.7",
-  "description": "Better paste for Obsidian: clean LaTeX from AI/web, smart image copy and compression, Canvas card paste automation, and editor shortcuts.",
+  "description": "Copy images from Obsidian as real image data instead of filenames, with cleaner AI/web LaTeX, oversized-image compression, and better Canvas paste.",
   "author": "hawaka6667-dev",
   "isDesktopOnly": false
 }
