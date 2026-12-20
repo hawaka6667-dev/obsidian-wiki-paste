@@ -6,7 +6,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)
 ![GitHub Issues](https://img.shields.io/github/issues/hawaka6667-dev/obsidian-wiki-paste?style=flat-square)
 
-**Looking for a better paste experience in Obsidian?** Wiki Paste keeps useful formatting when you paste from ChatGPT, DeepSeek, Claude, Gemini, Wikipedia, and other websites, while making image and Canvas workflows faster.
+**Looking for a better paste experience in Obsidian?** Wiki Paste keeps useful formatting when you paste from ChatGPT, Claude, Gemini, Wikipedia, and other websites, while making image and Canvas workflows faster.
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 1. Copy & Paste LaTeX from Webpages and AI Chats
 
-Copy rendered equations or Markdown responses directly from **ChatGPT, DeepSeek, Claude, Gemini, Wikipedia, Zhihu, GitHub, MathJax, or KaTeX** and paste them straight into Obsidian — no broken symbols, no duplicated text, and no escaped `$` signs.
+Copy rendered equations or Markdown responses directly from **Google, ChatGPT, Claude, Gemini, Wikipedia, GitHub, MathJax, or KaTeX** and paste them straight into Obsidian — no broken symbols, no duplicated text, and no escaped `$` signs.
 
 ![Web and AI LaTeX Paste into Obsidian](docs/images/feature-latex-paste.jpg)
 
