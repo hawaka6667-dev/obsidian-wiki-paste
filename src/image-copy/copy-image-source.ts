@@ -1,6 +1,6 @@
 // @machine:
-// Copies single Obsidian image embeds or rendered images as PNG image data on the OS clipboard.
-// Preserves the original Markdown link in a one-shot internal buffer for in-Obsidian paste without duplicating files.
+// Copies single or multiple Obsidian image embeds / rendered images as one PNG on the OS clipboard (vertical stitch for 2+).
+// Preserves the original Markdown link(s) in a one-shot internal buffer for in-Obsidian paste without duplicating files.
 
 import type { Editor, MarkdownView } from "obsidian";
 import { resolveActiveCmEditor } from "../shared/editor-target";
@@ -23,6 +23,11 @@ export interface ParsedImageEmbed {
   isRemoteUrl: boolean;
 }
 
+export interface ParsedImageEmbedSelection {
+  rawMarkdown: string;
+  embeds: ParsedImageEmbed[];
+}
+
 export interface ImageFileLike {
   path: string;
   extension: string;
@@ -32,6 +37,7 @@ export interface CopyImageSourceHost {
   resolveVaultImage: (linkpath: string, sourcePath: string) => ImageFileLike | null;
   readVaultBinary: (file: ImageFileLike) => Promise<ArrayBuffer>;
   fetchRemoteBinary?: (url: string) => Promise<ArrayBuffer>;
+  stitchBlobsToPng?: (blobs: Blob[], doc: Document) => Promise<Blob>;
   getSourcePath: (target: Element | null, markdownView: MarkdownView | null) => string;
   notifyError?: (message: string) => void;
 }
@@ -108,6 +114,40 @@ export function parseSingleImageEmbed(rawSelection: string): ParsedImageEmbed | 
   return null;
 }
 
+/** Parses a trimmed selection if it contains one or more image embeds separated only by whitespace/newlines. */
+export function parseImageEmbedSelection(rawSelection: string): ParsedImageEmbedSelection | null {
+  const trimmed = rawSelection.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const embeds: ParsedImageEmbed[] = [];
+  const pattern = /!\[\[[^\[\]\r\n]+?\]\]|!\[[^\]\r\n]*\]\([^)\r\n]+\)/g;
+  let cursor = 0;
+
+  for (const match of trimmed.matchAll(pattern)) {
+    const gap = trimmed.slice(cursor, match.index);
+    if (gap.trim().length > 0) {
+      return null;
+    }
+    const parsed = parseSingleImageEmbed(match[0]);
+    if (!parsed) {
+      return null;
+    }
+    embeds.push(parsed);
+    cursor = match.index + match[0].length;
+  }
+
+  if (embeds.length === 0 || trimmed.slice(cursor).trim().length > 0) {
+    return null;
+  }
+
+  return {
+    rawMarkdown: trimmed,
+    embeds,
+  };
+}
+
 /** Finds an image embed at or spanning a character column in a single line (for editor-menu / commands). */
 export function findImageEmbedInLine(lineText: string, ch: number): ParsedImageEmbed | null {
   const matches: Array<{ start: number; end: number; parsed: ParsedImageEmbed }> = [];
@@ -170,7 +210,26 @@ function resolveImageEmbedFromElement(el: Element): { linkpath?: string; imgEl?:
   return null;
 }
 
-function findDomSelectedImage(doc: Document, rootContainer: Element | null): { linkpath?: string; imgEl?: HTMLImageElement; rawMarkdown?: string } | null {
+interface ResolvedDomImage {
+  linkpath?: string;
+  imgEl?: HTMLImageElement;
+  rawMarkdown?: string;
+}
+
+interface ImageBlobSource {
+  vaultFile?: ImageFileLike | null;
+  remoteUrl?: string;
+  imgEl?: HTMLImageElement;
+}
+
+interface DecodedImageFrame {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}
+
+function findDomSelectedImages(doc: Document, rootContainer: Element | null): ResolvedDomImage[] | null {
   if (!rootContainer) {
     return null;
   }
@@ -192,7 +251,7 @@ function findDomSelectedImage(doc: Document, rootContainer: Element | null): { l
   const range = selection.getRangeAt(0);
   const fragment = range.cloneContents();
   const imgs = Array.from(fragment.querySelectorAll("img"));
-  if (imgs.length !== 1) {
+  if (imgs.length === 0) {
     return null;
   }
 
@@ -211,7 +270,8 @@ function findDomSelectedImage(doc: Document, rootContainer: Element | null): { l
   }
 
   if (commonAncestor.localName.toLowerCase() === "img") {
-    return resolveImageEmbedFromElement(commonAncestor);
+    const single = resolveImageEmbedFromElement(commonAncestor);
+    return single ? [single] : null;
   }
 
   const liveImgs = Array.from(commonAncestor.querySelectorAll("img"))
@@ -222,14 +282,29 @@ function findDomSelectedImage(doc: Document, rootContainer: Element | null): { l
         return false;
       }
     });
-  const targetNode = liveImgs.length === 1
-    ? (liveImgs[0].closest(".internal-embed.image-embed") ?? liveImgs[0])
-    : commonAncestor;
+  if (liveImgs.length === 0) {
+    return null;
+  }
 
-  return resolveImageEmbedFromElement(targetNode);
+  const resolved: ResolvedDomImage[] = [];
+  const seenNodes = new Set<Element>();
+  for (const img of liveImgs) {
+    const targetNode = img.closest(".internal-embed.image-embed") ?? img;
+    if (seenNodes.has(targetNode)) {
+      continue;
+    }
+    seenNodes.add(targetNode);
+    const item = resolveImageEmbedFromElement(targetNode);
+    if (!item) {
+      return null;
+    }
+    resolved.push(item);
+  }
+
+  return resolved.length > 0 ? resolved : null;
 }
 
-function findFocusedImageViewElement(doc: Document, target: Element | null): { linkpath?: string; imgEl?: HTMLImageElement; rawMarkdown?: string } | null {
+function findFocusedImageViewElement(doc: Document, target: Element | null): ResolvedDomImage | null {
   const imageContainer = target?.closest(".view-content")?.querySelector(".image-container");
   if (!imageContainer) {
     return null;
@@ -269,27 +344,18 @@ function mimeTypeForExtension(ext: string): string {
   }
 }
 
-async function convertBlobToPng(sourceBlob: Blob, doc: Document): Promise<Blob> {
-  if (sourceBlob.type === "image/png") {
-    return sourceBlob;
-  }
-
+async function decodeImageFrame(sourceBlob: Blob, doc: Document): Promise<DecodedImageFrame> {
   const view = doc.defaultView;
   const createBitmap = view?.createImageBitmap ?? (typeof createImageBitmap === "function" ? createImageBitmap : null);
-  const OffscreenCtor = view?.OffscreenCanvas ?? (typeof OffscreenCanvas !== "undefined" ? OffscreenCanvas : null);
 
-  if (createBitmap && OffscreenCtor && sourceBlob.type !== "image/svg+xml") {
+  if (createBitmap && sourceBlob.type !== "image/svg+xml") {
     const bitmap = await createBitmap(sourceBlob);
-    try {
-      const canvas = new OffscreenCtor(bitmap.width, bitmap.height);
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(bitmap, 0, 0);
-        return await canvas.convertToBlob({ type: "image/png" });
-      }
-    } finally {
-      bitmap.close?.();
-    }
+    return {
+      source: bitmap,
+      width: Math.max(1, bitmap.width),
+      height: Math.max(1, bitmap.height),
+      cleanup: () => bitmap.close?.(),
+    };
   }
 
   const ImageCtor = view?.Image ?? (typeof Image !== "undefined" ? Image : null);
@@ -305,40 +371,100 @@ async function convertBlobToPng(sourceBlob: Blob, doc: Document): Promise<Blob> 
       el.onerror = () => reject(new Error("Failed to decode image"));
       el.src = objectUrl;
     });
-
-    const width = img.naturalWidth || img.width || 1;
-    const height = img.naturalHeight || img.height || 1;
-    if (OffscreenCtor) {
-      const canvas = new OffscreenCtor(width, height);
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, width, height);
-        return await canvas.convertToBlob({ type: "image/png" });
-      }
-    }
-
-    const canvas = (doc.body as HTMLElement & { createEl?: (tag: string) => HTMLCanvasElement }).createEl?.("canvas");
-    if (!canvas) {
-      throw new Error("Canvas unavailable");
-    }
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("2D context unavailable");
-    }
-    ctx.drawImage(img, 0, 0, width, height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error("Failed to encode PNG"));
-        }
-      }, "image/png");
-    });
-  } finally {
+    return {
+      source: img,
+      width: Math.max(1, img.naturalWidth || img.width || 1),
+      height: Math.max(1, img.naturalHeight || img.height || 1),
+      cleanup: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch (error) {
     URL.revokeObjectURL(objectUrl);
+    throw error;
+  }
+}
+
+async function renderFramesToPngBlob(
+  frames: DecodedImageFrame[],
+  canvasWidth: number,
+  canvasHeight: number,
+  doc: Document,
+): Promise<Blob> {
+  const view = doc.defaultView;
+  const OffscreenCtor = view?.OffscreenCanvas ?? (typeof OffscreenCanvas !== "undefined" ? OffscreenCanvas : null);
+
+  if (OffscreenCtor) {
+    const canvas = new OffscreenCtor(canvasWidth, canvasHeight);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      let y = 0;
+      for (const frame of frames) {
+        ctx.drawImage(frame.source, 0, y, frame.width, frame.height);
+        y += frame.height;
+      }
+      return await canvas.convertToBlob({ type: "image/png" });
+    }
+  }
+
+  const canvas = (doc.body as HTMLElement & { createEl?: (tag: string) => HTMLCanvasElement })?.createEl?.("canvas");
+  if (!canvas) {
+    throw new Error("Canvas unavailable");
+  }
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("2D context unavailable");
+  }
+  let y = 0;
+  for (const frame of frames) {
+    ctx.drawImage(frame.source, 0, y, frame.width, frame.height);
+    y += frame.height;
+  }
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("Failed to encode PNG"));
+      }
+    }, "image/png");
+  });
+}
+
+async function convertBlobToPng(sourceBlob: Blob, doc: Document): Promise<Blob> {
+  if (sourceBlob.type === "image/png") {
+    return sourceBlob;
+  }
+
+  const frame = await decodeImageFrame(sourceBlob, doc);
+  try {
+    return await renderFramesToPngBlob([frame], frame.width, frame.height, doc);
+  } finally {
+    frame.cleanup();
+  }
+}
+
+/** Stitches one or more image blobs vertically into a single PNG blob. */
+export async function stitchImageBlobsToPng(blobs: Blob[], doc: Document): Promise<Blob> {
+  if (blobs.length === 0) {
+    throw new Error("No images to stitch");
+  }
+  if (blobs.length === 1) {
+    return await convertBlobToPng(blobs[0], doc);
+  }
+
+  const frames: DecodedImageFrame[] = [];
+  try {
+    for (const blob of blobs) {
+      frames.push(await decodeImageFrame(blob, doc));
+    }
+    const canvasWidth = Math.max(...frames.map((frame) => frame.width));
+    const canvasHeight = frames.reduce((sum, frame) => sum + frame.height, 0);
+    return await renderFramesToPngBlob(frames, canvasWidth, canvasHeight, doc);
+  } finally {
+    for (const frame of frames) {
+      frame.cleanup();
+    }
   }
 }
 
@@ -372,30 +498,44 @@ export async function writePngBlobToClipboard(doc: Document, pngBlobPromise: Pro
   await clipboard.write([item]);
 }
 
+async function loadSourceBlob(host: CopyImageSourceHost, options: ImageBlobSource): Promise<Blob> {
+  if (options.vaultFile) {
+    const bytes = await host.readVaultBinary(options.vaultFile);
+    return new Blob([bytes], { type: mimeTypeForExtension(options.vaultFile.extension) });
+  }
+  if (options.remoteUrl && host.fetchRemoteBinary) {
+    const bytes = await host.fetchRemoteBinary(options.remoteUrl);
+    return new Blob([bytes]);
+  }
+  if (options.imgEl) {
+    return await loadBlobFromImageElement(options.imgEl, host);
+  }
+  throw new Error("No resolvable image source");
+}
+
 function buildPngBlobPromise(
   doc: Document,
   host: CopyImageSourceHost,
-  options: {
-    vaultFile?: ImageFileLike | null;
-    remoteUrl?: string;
-    imgEl?: HTMLImageElement;
-  },
+  options: ImageBlobSource,
 ): Promise<Blob> {
   return (async () => {
-    let sourceBlob: Blob;
-    if (options.vaultFile) {
-      const bytes = await host.readVaultBinary(options.vaultFile);
-      sourceBlob = new Blob([bytes], { type: mimeTypeForExtension(options.vaultFile.extension) });
-    } else if (options.remoteUrl && host.fetchRemoteBinary) {
-      const bytes = await host.fetchRemoteBinary(options.remoteUrl);
-      sourceBlob = new Blob([bytes]);
-    } else if (options.imgEl) {
-      sourceBlob = await loadBlobFromImageElement(options.imgEl, host);
-    } else {
-      throw new Error("No resolvable image source");
-    }
-
+    const sourceBlob = await loadSourceBlob(host, options);
     return await convertBlobToPng(sourceBlob, doc);
+  })();
+}
+
+function buildCombinedPngBlobPromise(
+  doc: Document,
+  host: CopyImageSourceHost,
+  sources: ImageBlobSource[],
+): Promise<Blob> {
+  if (sources.length === 1) {
+    return buildPngBlobPromise(doc, host, sources[0]);
+  }
+  return (async () => {
+    const blobs = await Promise.all(sources.map((source) => loadSourceBlob(host, source)));
+    const stitcher = host.stitchBlobsToPng ?? stitchImageBlobsToPng;
+    return await stitcher(blobs, doc);
   })();
 }
 
@@ -442,8 +582,9 @@ export function clearPendingCopiedImage(doc: Document): void {
 }
 
 /**
- * Handles Ctrl+C / copy events when a single image embed or rendered image is selected.
- * Writes PNG pixels to the OS clipboard and stores the original Markdown link for in-Obsidian paste.
+ * Handles Ctrl+C / copy events when one or more image embeds / rendered images are selected.
+ * Writes a single PNG (vertically stitched for 2+ images) to the OS clipboard and stores the
+ * original Markdown link(s) for in-Obsidian paste.
  */
 export function handleImageSourceCopy(
   event: ClipboardEvent,
@@ -465,27 +606,31 @@ export function handleImageSourceCopy(
   if (cmEditor && typeof cmEditor.getSelection === "function") {
     const selectionText = cmEditor.getSelection();
     if (selectionText) {
-      const parsed = parseSingleImageEmbed(selectionText);
-      if (!parsed) {
+      const parsedSelection = parseImageEmbedSelection(selectionText);
+      if (!parsedSelection) {
         return false;
       }
 
-      const vaultFile = parsed.isRemoteUrl ? null : host.resolveVaultImage(parsed.linkpath, sourcePath);
-      if (!vaultFile && !parsed.isRemoteUrl) {
-        return false;
-      }
-      if (vaultFile && !isImageExtension(vaultFile.extension)) {
-        return false;
+      const sources: ImageBlobSource[] = [];
+      for (const parsed of parsedSelection.embeds) {
+        const vaultFile = parsed.isRemoteUrl ? null : host.resolveVaultImage(parsed.linkpath, sourcePath);
+        if (!vaultFile && !parsed.isRemoteUrl) {
+          return false;
+        }
+        if (vaultFile && !isImageExtension(vaultFile.extension)) {
+          return false;
+        }
+        sources.push({
+          vaultFile,
+          remoteUrl: parsed.isRemoteUrl ? parsed.linkpath : undefined,
+        });
       }
 
       event.preventDefault();
       event.stopPropagation();
-      pendingCopiedImages.set(doc, { markdown: parsed.rawMarkdown });
+      pendingCopiedImages.set(doc, { markdown: parsedSelection.rawMarkdown });
 
-      const pngPromise = buildPngBlobPromise(doc, host, {
-        vaultFile,
-        remoteUrl: parsed.isRemoteUrl ? parsed.linkpath : undefined,
-      });
+      const pngPromise = buildCombinedPngBlobPromise(doc, host, sources);
       void writePngBlobToClipboard(doc, pngPromise).catch(() => {
         host.notifyError?.("Failed to copy image to clipboard.");
       });
@@ -494,32 +639,39 @@ export function handleImageSourceCopy(
   }
 
   const rootContainer = target?.closest(".cm-content, .markdown-preview-view, .view-content") ?? null;
-  const domImage = findDomSelectedImage(doc, rootContainer) ?? findFocusedImageViewElement(doc, target);
-  if (!domImage) {
+  const focusedImage = findFocusedImageViewElement(doc, target);
+  const domImages = findDomSelectedImages(doc, rootContainer) ?? (focusedImage ? [focusedImage] : null);
+  if (!domImages || domImages.length === 0) {
     return false;
   }
 
-  const vaultFile = domImage.linkpath && !/^https?:\/\//i.test(domImage.linkpath)
-    ? host.resolveVaultImage(domImage.linkpath, sourcePath)
-    : null;
-  if (!vaultFile && !domImage.imgEl && !(domImage.linkpath && /^https?:\/\//i.test(domImage.linkpath))) {
-    return false;
-  }
-  if (vaultFile && !isImageExtension(vaultFile.extension)) {
-    return false;
+  const sources: ImageBlobSource[] = [];
+  for (const domImage of domImages) {
+    const isRemote = Boolean(domImage.linkpath && /^https?:\/\//i.test(domImage.linkpath));
+    const vaultFile = domImage.linkpath && !isRemote
+      ? host.resolveVaultImage(domImage.linkpath, sourcePath)
+      : null;
+    if (!vaultFile && !domImage.imgEl && !isRemote) {
+      return false;
+    }
+    if (vaultFile && !isImageExtension(vaultFile.extension)) {
+      return false;
+    }
+    sources.push({
+      vaultFile,
+      remoteUrl: isRemote ? domImage.linkpath : undefined,
+      imgEl: domImage.imgEl,
+    });
   }
 
   event.preventDefault();
   event.stopPropagation();
-  if (domImage.rawMarkdown) {
-    pendingCopiedImages.set(doc, { markdown: domImage.rawMarkdown });
+  const markdownParts = domImages.map((item) => item.rawMarkdown);
+  if (markdownParts.every((part): part is string => Boolean(part))) {
+    pendingCopiedImages.set(doc, { markdown: markdownParts.join("\n") });
   }
 
-  const pngPromise = buildPngBlobPromise(doc, host, {
-    vaultFile,
-    remoteUrl: domImage.linkpath && /^https?:\/\//i.test(domImage.linkpath) ? domImage.linkpath : undefined,
-    imgEl: domImage.imgEl,
-  });
+  const pngPromise = buildCombinedPngBlobPromise(doc, host, sources);
   void writePngBlobToClipboard(doc, pngPromise).catch(() => {
     host.notifyError?.("Failed to copy image to clipboard.");
   });
@@ -527,7 +679,7 @@ export function handleImageSourceCopy(
 }
 
 /**
- * Restores the original ![[...]] link when pasting inside Obsidian after copying a single image.
+ * Restores the original ![[...]] link(s) when pasting inside Obsidian after copying image(s).
  * Leaves the OS clipboard untouched as image/png so external apps (e.g. Snipaste F3) receive the bitmap.
  */
 export function handleCopiedImagePaste(

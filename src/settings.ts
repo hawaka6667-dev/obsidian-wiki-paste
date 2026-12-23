@@ -127,7 +127,7 @@ export class WikiPasteSettingTab extends PluginSettingTab {
     );
     this.addToggle(
       "Copy image source instead of filename",
-      "When copying a single image embed or rendered image (Ctrl+C or context menu), write the actual PNG image to the clipboard for screenshot/chat apps while keeping the ![[...]] link for in-Obsidian paste.",
+      "When copying image embed(s) or rendered image(s) (Ctrl+C or context menu), write the actual PNG image to the clipboard (vertically stitching multiple images) while keeping the original ![[...]] link(s) for in-Obsidian paste.",
       "copyImageSource",
     );
     this.addToggle(
