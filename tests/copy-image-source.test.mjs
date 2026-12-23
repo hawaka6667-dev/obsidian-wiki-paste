@@ -11,10 +11,11 @@ import {
   parseSingleImageEmbed,
 } from "../src/image-copy/copy-image-source.ts";
 
-function createCopyEvent(target) {
+function createCopyEvent(target, type = "copy") {
   let defaultPrevented = false;
   let propagationStopped = false;
   return {
+    type,
     target,
     preventDefault() {
       defaultPrevented = true;
@@ -413,5 +414,77 @@ test("handleImageSourceCopy stitches multiple Reading View DOM images and reject
   assert.deepEqual(pasted, ["![[a.png]]\n![[b.png|400]]"]);
 
   clearPendingCopiedImage(doc);
+  dom.window.close();
+});
+
+test("handleImageSourceCopy handles Ctrl+X (cut) for single and multi-image editor selections", async () => {
+  const dom = new JSDOM(`
+    <!doctype html>
+    <html>
+      <body>
+        <div class="view"><div class="cm-content"></div></div>
+      </body>
+    </html>
+  `);
+
+  const doc = dom.window.document;
+  const containerEl = doc.querySelector(".view");
+  const cmContent = doc.querySelector(".cm-content");
+  const writtenItems = [];
+  const replacements = [];
+
+  class MockClipboardItem {
+    constructor(data) {
+      this.data = data;
+    }
+  }
+  dom.window.ClipboardItem = MockClipboardItem;
+  Object.defineProperty(dom.window.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      write: async (items) => {
+        writtenItems.push(...items);
+      },
+    },
+  });
+
+  let selection = "![[a.png]]\n![[b.png|400]]";
+  const markdownView = {
+    containerEl,
+    file: { path: "Notes/cut.md" },
+    editor: {
+      getSelection: () => selection,
+      replaceSelection: (text) => replacements.push(text),
+    },
+  };
+
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+  const stitchedBlob = new Blob([new Uint8Array([137, 80, 78, 71, 1, 2])], { type: "image/png" });
+  const host = {
+    resolveVaultImage: (linkpath) => (linkpath === "a.png" || linkpath === "b.png" ? { path: linkpath, extension: "png" } : null),
+    readVaultBinary: async () => pngBytes,
+    stitchBlobsToPng: async () => stitchedBlob,
+    getSourcePath: () => "Notes/cut.md",
+  };
+
+  // Multi-image cut -> deletes selection, writes stitched PNG, restores original links on paste
+  const cutEvent = createCopyEvent(cmContent, "cut");
+  assert.equal(handleImageSourceCopy(cutEvent, doc, markdownView, undefined, null, host), true);
+  assert.equal(cutEvent.defaultPrevented, true);
+  assert.equal(writtenItems.length, 1);
+  assert.deepEqual(replacements, [""]);
+  const blob = await writtenItems[0].data["image/png"];
+  assert.equal(blob.type, "image/png");
+  assert.equal(blob.size, 6);
+
+  assert.equal(handleCopiedImagePaste(createPasteEvent(cmContent, ""), doc, markdownView, undefined, null), true);
+  assert.deepEqual(replacements, ["", "![[a.png]]\n![[b.png|400]]"]);
+
+  // Mixed text + image cut -> NOT intercepted
+  selection = "hello\n![[a.png]]";
+  const mixedCut = createCopyEvent(cmContent, "cut");
+  assert.equal(handleImageSourceCopy(mixedCut, doc, markdownView, undefined, null, host), false);
+  assert.equal(mixedCut.defaultPrevented, false);
+
   dom.window.close();
 });

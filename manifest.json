@@ -1,7 +1,7 @@
 {
   "id": "wiki-paste",
   "name": "Wiki Paste",
-  "version": "0.2.44",
+  "version": "0.2.45",
   "minAppVersion": "1.5.7",
   "description": "Copy images as real image data instead of filenames, with cleaner AI/web LaTeX, oversized-image compression, and better Canvas paste.",
   "author": "hawaka6667-dev",

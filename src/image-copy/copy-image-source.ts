@@ -582,9 +582,9 @@ export function clearPendingCopiedImage(doc: Document): void {
 }
 
 /**
- * Handles Ctrl+C / copy events when one or more image embeds / rendered images are selected.
+ * Handles Ctrl+C / Ctrl+X (copy/cut) events when one or more image embeds / rendered images are selected.
  * Writes a single PNG (vertically stitched for 2+ images) to the OS clipboard and stores the
- * original Markdown link(s) for in-Obsidian paste.
+ * original Markdown link(s) for in-Obsidian paste. For cut events in an editor, removes the selection.
  */
 export function handleImageSourceCopy(
   event: ClipboardEvent,
@@ -599,6 +599,7 @@ export function handleImageSourceCopy(
     return false;
   }
 
+  const isCut = event.type === "cut";
   const target = event.target as Element | null;
   const cmEditor = resolveActiveCmEditor(target, markdownView, activeView, fallbackEditor);
   const sourcePath = host.getSourcePath(target, markdownView);
@@ -606,6 +607,10 @@ export function handleImageSourceCopy(
   if (cmEditor && typeof cmEditor.getSelection === "function") {
     const selectionText = cmEditor.getSelection();
     if (selectionText) {
+      if (isCut && typeof cmEditor.replaceSelection !== "function") {
+        return false;
+      }
+
       const parsedSelection = parseImageEmbedSelection(selectionText);
       if (!parsedSelection) {
         return false;
@@ -629,6 +634,9 @@ export function handleImageSourceCopy(
       event.preventDefault();
       event.stopPropagation();
       pendingCopiedImages.set(doc, { markdown: parsedSelection.rawMarkdown });
+      if (isCut) {
+        cmEditor.replaceSelection?.("");
+      }
 
       const pngPromise = buildCombinedPngBlobPromise(doc, host, sources);
       void writePngBlobToClipboard(doc, pngPromise).catch(() => {
@@ -636,6 +644,10 @@ export function handleImageSourceCopy(
       });
       return true;
     }
+  }
+
+  if (isCut) {
+    return false;
   }
 
   const rootContainer = target?.closest(".cm-content, .markdown-preview-view, .view-content") ?? null;

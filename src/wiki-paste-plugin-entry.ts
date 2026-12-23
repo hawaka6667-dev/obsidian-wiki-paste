@@ -243,9 +243,23 @@ export default class WikiPastePlugin extends Plugin {
     });
 
     this.registerDomEvent(targetDoc, "cut", (event: ClipboardEvent) => {
-      clearPendingCopiedImage(document);
       if (this.settings.canvasCardCopyToMarkdown) {
         handleCanvasCardClipboardEvent(event, document, this.getCanvasView(event));
+      }
+      if (this.settings.copyImageSource) {
+        const markdownView = this.app.workspace.getActiveViewOfType(MarkdownView);
+        const activeView = markdownView ? undefined : this.getCanvasView(event);
+        const fallbackEditor = this.app.workspace.activeEditor?.editor ?? null;
+        handleImageSourceCopy(
+          event,
+          document,
+          markdownView,
+          activeView,
+          fallbackEditor,
+          this.createImageCopyHost(),
+        );
+      } else {
+        clearPendingCopiedImage(document);
       }
     }, { capture: true });
 
